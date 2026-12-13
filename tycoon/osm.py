@@ -117,7 +117,7 @@ def load(theme, area=True):
         except RuntimeError as e:
             print(f"[osm] {e}; falling back to Overture Maps on S3")
             js = overture.fetch_theme(theme)
-            DATA.mkdir(exist_ok=True)
+            DATA.mkdir(parents=True, exist_ok=True)
             ov.write_text(json.dumps(js, ensure_ascii=False))
             feats, src = _from_overture(js), js["source"]
     SOURCES[theme] = src

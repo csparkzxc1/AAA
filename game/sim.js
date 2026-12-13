@@ -33,6 +33,17 @@
     MINOR_ROAD_PENALTY: 1.6, // routing prefers main roads
     KC: 0.045, O0: 400,    // commute: riders per residential weight per peak-second; office saturation
     KH: 0.011, T0: 500,    // hub trips per hub weight per second; destination saturation
+    // bus / line types (Seoul colours). blue = the original bus.
+    TYPES: {
+      blue:  { name: '간선', cap: 40, speed: 1,    cost: 600000, fuel: 70000,  fare: 1, pen: 1.6, colors: ['#2f7df6', '#6aa8ff', '#1b56c4'] },
+      green: { name: '지선', cap: 30, speed: 0.95, cost: 300000, fuel: 30000,  fare: 1, pen: 1.0, colors: ['#34c759', '#86e07a', '#1f9e4a'] },
+      red:   { name: '광역', cap: 45, speed: 1.35, cost: 900000, fuel: 110000, fare: 2, pen: 2.5, maxStops: 5, colors: ['#ff3b30', '#ff8573', '#c9271d'] },
+    },
+    RED_LOCAL: 0.3,        // share of ordinary in-town riders willing to pay the express fare when red is their only bus
+    XFER: 0.5,             // a trip that needs one transfer attracts this share of a direct trip's riders
+    GATE_W: 450,           // commuters waiting outside the map at each gateway (red lines only)
+    GATES: [['서대문 방면', 126.9608, 37.5655], ['마포 방면', 126.9612, 37.5495], ['용산 방면', 126.9725, 37.5412], ['한남 방면', 127.0050, 37.5412],
+            ['왕십리 방면', 127.0288, 37.5610], ['혜화 방면', 127.0015, 37.5742], ['광화문 방면', 126.9770, 37.5742]],
     COLORS: ['#ff3b30', '#ffcc00', '#34c759', '#00c7ff', '#ff7ad9', '#ff9500', '#b388ff', '#ffffff'],
   };
 
@@ -78,6 +89,11 @@
       });
       // ---- demand
       this.demand = demand.points.map(p => ({ t: p.t, w: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
+      // gateways: where commuters from outside the map can be picked up by red (express) lines
+      for (const [name, lon, lat] of C.GATES) {
+        const p = this.project(lon, lat), g = this.snap(p.x, p.y, 350);
+        if (g) this.demand.push({ t: 'g', w: C.GATE_W, fx: g.fx, fy: g.fy, x: g.x, y: g.y, name, stop: null });
+      }
       this.reset();
     }
 
@@ -85,7 +101,7 @@
       this.stops = []; this.lines = []; this.buses = [];
       this.money = C.START_MONEY; this.t = 0; this.day = 1; this.today = 0; this.lost = 0;
       this.dayIncome = 0; this.dayCost = 0; this.history = []; this.state = 'play'; this.best = 0;
-      this.events = []; this.led = this.newLedger(); this.gov = { grade: null, ratio: 0, subsidy: 0, total: 0, notices: [] }; this.hires = 0;
+      this.events = []; this.xfers = 0; this.led = this.newLedger(); this.gov = { grade: null, ratio: 0, subsidy: 0, total: 0, notices: [] }; this.hires = 0;
       this.wage = C.WAGE; this.maint = C.MAINT; this.promo = 0; this.fare = C.FARE; this.fareReq = null; this.strike = false; this.rs = 12345;
       this.tune();
       this.nextStop = 0; this.nextLine = 0; this.byId = new Map();
@@ -119,7 +135,9 @@
       this.demandF = this.promoF * this.fareF;
       if (this.wage > C.STRIKE_WAGE && this.strike) { this.strike = false; this.notice('임금 인상으로 파업이 끝났습니다', 'good'); }
     }
-    runCost() { return this.wage + C.FUEL + this.maint; }           // one bus, one day
+    T(line) { return C.TYPES[line.type]; }
+    runCost(line) { return this.wage + (line ? this.T(line).fuel : C.FUEL) + this.maint; }   // one bus, one day
+    dailyRun() { let v = this.promo; for (const b of this.buses) v += this.runCost(b.line); return v; }
     setWage(v) { this.wage = clamp(Math.round(v / 1e4) * 1e4, C.WAGE_MIN, C.WAGE_MAX); this.tune(); }
     setMaint(v) { this.maint = clamp(Math.round(v / 1e4) * 1e4, C.MAINT_MIN, C.MAINT_MAX); this.tune(); }
     setPromo(v) { this.promo = clamp(Math.round(v / 1e5) * 1e5, 0, C.PROMO_MAX); this.tune(); }
@@ -173,8 +191,8 @@
     }
 
     /** shortest road path between two stops -> {pts:[{x,y,d,tun}], len} or null */
-    route(A, B) {
-      const k = e => e.major ? 1 : C.MINOR_ROAD_PENALTY;
+    route(A, B, pen = C.MINOR_ROAD_PENALTY) {
+      const k = e => e.major ? 1 : pen;
       let best = Infinity, plan = null;
       if (A.e === B.e) { best = Math.abs(A.m - B.m) * k(A.e); plan = { same: true }; }
       const dist = new Float64Array(this.nodes.length).fill(Infinity), prev = new Array(this.nodes.length).fill(null);
@@ -189,7 +207,7 @@
         done[n] = 1;
         if (n === B.e.a || n === B.e.b) need--;
         for (const e of this.nodes[n].adj) {
-          const o = e.a === n ? e.b : e.a, nc = c + e.cost;
+          const o = e.a === n ? e.b : e.a, nc = c + e.len * k(e);
           if (nc < dist[o]) { dist[o] = nc; prev[o] = { e, from: n }; h.push(nc, o); }
         }
       }
@@ -225,7 +243,7 @@
       for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) return '다른 정류장과 너무 가깝습니다';
       if (this.money < C.STOP_COST) return '자금이 부족합니다';
       this.money -= C.STOP_COST; this.dayCost += C.STOP_COST; this.led.stop += C.STOP_COST;
-      const st = { id: this.nextStop++, e: s.e, m: s.m, x: s.x, y: s.y, fx: s.fx, fy: s.fy, wait: new Map(), waiting: 0, lostDay: 0, lines: [], R: 0, O: 0, H: 0, names: [] };
+      const st = { id: this.nextStop++, e: s.e, m: s.m, x: s.x, y: s.y, fx: s.fx, fy: s.fy, wait: new Map(), waiting: 0, lostDay: 0, lines: [], G: 0, R: 0, O: 0, H: 0, names: [] };
       this.stops.push(st); this.byId.set(st.id, st);
       this.assignDemand();
       return null;
@@ -236,14 +254,14 @@
     previewStop(x, y, maxDist) {
       const s = this.snap(x, y, maxDist);
       if (!s) return null;
-      const pv = { x: s.x, y: s.y, fx: s.fx, fy: s.fy, R: 0, O: 0, H: 0, names: [], err: null };
+      const pv = { x: s.x, y: s.y, fx: s.fx, fy: s.fy, R: 0, O: 0, H: 0, G: 0, names: [], err: null };
       for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) pv.err = '다른 정류장과 너무 가깝습니다';
       const R2 = C.RADIUS * C.RADIUS;
       for (const d of this.demand) {
         const q = ((s.fx - d.fx) * this.mx) ** 2 + ((s.fy - d.fy) * this.my) ** 2;
         if (q >= R2) continue;
         if (d.stop && ((d.stop.fx - d.fx) * this.mx) ** 2 + ((d.stop.fy - d.fy) * this.my) ** 2 <= q) continue;
-        if (d.t === 'r') pv.R += d.w; else if (d.t === 'o') pv.O += d.w; else { pv.H += d.w; pv.names.push(d.name); }
+        if (d.t === 'r') pv.R += d.w; else if (d.t === 'o') pv.O += d.w; else if (d.t === 'g') { pv.G += d.w; pv.names.push(d.name); } else { pv.H += d.w; pv.names.push(d.name); }
       }
       pv.score = pv.R + pv.O + 4 * pv.H;
       return pv;
@@ -262,10 +280,10 @@
     }
 
     /** path through the given stop ids, or null if two of them are not connected */
-    buildPath(ids) {
+    buildPath(ids, type = 'blue') {
       const pts = [], stopD = [0]; let off = 0;
       for (let i = 1; i < ids.length; i++) {
-        const r = this.route(this.stopOf(ids[i - 1]), this.stopOf(ids[i]));
+        const r = this.route(this.stopOf(ids[i - 1]), this.stopOf(ids[i]), C.TYPES[type].pen);
         if (!r) return null;
         for (let k = pts.length ? 1 : 0; k < r.pts.length; k++) pts.push({ x: r.pts[k].x, y: r.pts[k].y, fy: r.pts[k].fy, d: off + r.pts[k].d, tun: r.pts[k].tun });
         off += r.len; stopD.push(off);
@@ -273,16 +291,18 @@
       return { pts, stopD, len: off };
     }
 
-    addLine(ids) {
+    addLine(ids, type = 'blue') {
       if (this.state !== 'play') return '게임이 끝났습니다';
       if (ids.length < 2) return '정류장을 2개 이상 고르세요';
-      const path = this.buildPath(ids);
+      const T = C.TYPES[type];
+      if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
+      const path = this.buildPath(ids, type);
       if (!path) return '도로로 연결할 수 없습니다';
-      const id = this.nextLine++;
-      const color = C.COLORS.find(c => !this.lines.some(l => l.color === c)) || C.COLORS[id % C.COLORS.length];
-      const line = { id, color, stops: ids.slice(), path, buses: 0, pax: 0, income: 0, cost: 0, last: null };
+      const id = this.nextLine++, same = this.lines.filter(l => l.type === type);
+      const color = T.colors.find(c => !same.some(l => l.color === c)) || T.colors[same.length % T.colors.length];
+      const line = { id, type, color, stops: ids.slice(), path, buses: 0, pax: 0, income: 0, cost: 0, last: null };
       this.lines.push(line); line.no = id + 1;
-      this.notice(`${line.no}번 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km)`);
+      this.notice(`${line.no}번 ${T.name} 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km)`);
       for (const id of ids) this.stopOf(id).lines.push(line);
       this.rebuildPairs();
       return null;
@@ -292,7 +312,9 @@
     setLineStops(line, ids) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       if (ids.length < 2) return '정류장을 2개 이상 고르세요';
-      const path = this.buildPath(ids);
+      const T = this.T(line);
+      if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
+      const path = this.buildPath(ids, line.type);
       if (!path) return '도로로 연결할 수 없습니다';
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
       line.stops = ids.slice(); line.path = path;
@@ -300,7 +322,7 @@
       let k = 0;
       for (const b of this.buses) if (b.line === line) {
         const atEnd = k++ % 2 === 1;
-        b.idx = atEnd ? ids.length - 1 : 0; b.dir = atEnd ? -1 : 1; b.d = atEnd ? path.len : 0; b.dwell = C.DWELL; b.pax.clear(); b.load = 0;
+        b.idx = atEnd ? ids.length - 1 : 0; b.dir = atEnd ? -1 : 1; b.d = atEnd ? path.len : 0; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0;
       }
       this.rebuildPairs();
       return null;
@@ -308,7 +330,7 @@
 
     removeLine(line) {
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
-      this.refund(line.buses * C.BUS_COST * C.REFUND);
+      this.refund(line.buses * this.T(line).cost * C.REFUND);
       this.buses = this.buses.filter(b => b.line !== line);
       this.lines.splice(this.lines.indexOf(line), 1);
       this.rebuildPairs();
@@ -322,17 +344,18 @@
       while (i >= 0 && this.buses[i].line !== line) i--;
       if (i < 0) return '이 노선에 버스가 없습니다';
       this.buses.splice(i, 1); line.buses--;
-      this.refund(C.BUS_COST * C.REFUND);
+      this.refund(this.T(line).cost * C.REFUND);
       return null;
     }
 
     addBus(line) {
       if (this.state !== 'play') return '게임이 끝났습니다';
-      if (this.money < C.BUS_COST) return '자금이 부족합니다';
-      this.money -= C.BUS_COST; this.dayCost += C.BUS_COST; this.led.bus += C.BUS_COST;
+      const cost = this.T(line).cost;
+      if (this.money < cost) return '자금이 부족합니다';
+      this.money -= cost; this.dayCost += cost; this.led.bus += cost;
       // spread new buses over the terminals / directions
       const atEnd = line.buses % 2 === 1, n = line.stops.length;
-      this.buses.push({ line, idx: atEnd ? n - 1 : 0, dir: atEnd ? -1 : 1, d: atEnd ? line.path.len : 0, dwell: C.DWELL, pax: new Map(), load: 0, x: 0, y: 0, tun: 0, face: 1, no: ++this.hires,
+      this.buses.push({ line, idx: atEnd ? n - 1 : 0, dir: atEnd ? -1 : 1, d: atEnd ? line.path.len : 0, dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: ++this.hires,
         driver: { name: C.SURNAMES[(this.hires * 7 + 3) % C.SURNAMES.length] + C.GIVEN[(this.hires * 11 + 5) % C.GIVEN.length], hired: this.day, pax: 0, today: 0 } });
       line.buses++;
       return null;
@@ -341,7 +364,7 @@
     // ---- demand model
     assignDemand() {
       const R2 = C.RADIUS * C.RADIUS;
-      for (const s of this.stops) { s.R = s.O = s.H = 0; s.names = []; }
+      for (const s of this.stops) { s.R = s.O = s.H = s.G = 0; s.names = []; }
       for (const d of this.demand) {
         let best = null, bd = R2;
         for (const s of this.stops) {
@@ -349,34 +372,43 @@
           if (q < bd) { bd = q; best = s; }
         }
         d.stop = best;
-        if (best) { if (d.t === 'r') best.R += d.w; else if (d.t === 'o') best.O += d.w; else { best.H += d.w; best.names.push(d.name); } }
+        if (best) { if (d.t === 'r') best.R += d.w; else if (d.t === 'o') best.O += d.w; else if (d.t === 'g') { best.G += d.w; best.names.push(d.name); } else { best.H += d.w; best.names.push(d.name); } }
       }
       this.rebuildPairs();
     }
 
-    /** every ordered pair of stops that share a line, with its hour-independent rate factors */
+    /** every ordered pair of stops joined by one line, or by two lines that meet at a transfer stop */
     rebuildPairs() {
       const old = new Map(this.pairs.map(p => [p.a.id + '>' + p.b.id, p.acc]));
       this.pairs = [];
+      const T = s => s.O + s.R + 0.5 * s.H;
       for (const a of this.stops) {
-        const reach = new Set();
+        const reach = new Set(), via = new Map();
         for (const l of a.lines) for (const id of l.stops) if (id !== a.id) reach.add(this.stopOf(id));
+        for (const x of reach) for (const l of x.lines) if (!a.lines.includes(l)) for (const id of l.stops) {
+          const b = this.stopOf(id);
+          if (b !== a && !reach.has(b) && !via.has(b)) via.set(b, x);       // a -> x on one line, x -> b on another
+        }
         for (const [dest, q] of a.wait) if (!this.byId.has(dest) || !reach.has(this.stopOf(dest))) {   // nobody can take them any more
           for (const g of q) a.waiting -= g.n;
           a.wait.delete(dest);
         }
-        a.reach = [...reach];
-        a.Oreach = a.reach.reduce((s, b) => s + b.O, 0);
-        a.Treach = a.reach.reduce((s, b) => s + b.O + b.R + 0.5 * b.H, 0);
+        a.reach = [...reach]; a.via = via;
+        a.Oreach = a.reach.reduce((s, b) => s + b.O, 0); a.Treach = a.reach.reduce((s, b) => s + T(b), 0);
+        for (const b of via.keys()) { a.Oreach += C.XFER * b.O; a.Treach += C.XFER * T(b); }
       }
-      for (const a of this.stops) for (const b of a.reach) {
-        const T = s => s.O + s.R + 0.5 * s.H;
-        this.pairs.push({
-          a, b, acc: old.get(a.id + '>' + b.id) || 0,
-          am: C.KC * a.R * b.O / (a.Oreach + C.O0),                 // residents of a going to work at b
-          pm: C.KC * b.R * a.O / (b.Oreach + C.O0),                 // ... and coming home from a to b
-          hub: C.KH * (a.H * T(b) / (a.Treach + C.T0) + b.H * T(a) / (b.Treach + C.T0)),
-        });
+      const rate = (a, b, k, aG, bG) => ({
+        a, b, acc: old.get(a.id + '>' + b.id) || 0,
+        am: C.KC * (k * a.R + aG) * b.O / (a.Oreach + C.O0),            // residents of a (and commuters from outside) going to work at b
+        pm: C.KC * (k * b.R + bG) * a.O / (b.Oreach + C.O0),            // ... and coming home from a to b
+        hub: k * C.KH * (a.H * T(b) / (a.Treach + C.T0) + b.H * T(a) / (b.Treach + C.T0)),
+      });
+      for (const a of this.stops) {
+        for (const b of a.reach) {
+          const sh = a.lines.filter(l => l.stops.includes(b.id)), red = sh.some(l => l.type === 'red');   // commuters from outside the map ride red lines only
+          this.pairs.push(rate(a, b, sh.every(l => l.type === 'red') ? C.RED_LOCAL : 1, red ? a.G : 0, red ? b.G : 0));
+        }
+        for (const [b, x] of a.via) this.pairs.push(Object.assign(rate(a, b, C.XFER, 0, 0), { via: x }));
       }
     }
 
@@ -394,10 +426,11 @@
         p.acc += (p.am * fm + p.pm * fe + p.hub * fd) * dt * this.demandF;
         if (p.acc >= 1) {
           const n = Math.floor(p.acc); p.acc -= n;
-          let q = p.a.wait.get(p.b.id);
-          if (!q) p.a.wait.set(p.b.id, q = []);
+          const key = p.via ? p.via.id : p.b.id, fin = p.via ? p.b.id : undefined;   // transfer riders first queue for the transfer stop
+          let q = p.a.wait.get(key);
+          if (!q) p.a.wait.set(key, q = []);
           const last = q[q.length - 1];
-          if (last && this.t - last.t < 1) last.n += n; else q.push({ n, t: this.t });
+          if (last && !last.free && last.fin === fin && this.t - last.t < 1) last.n += n; else q.push({ n, t: this.t, fin });
           p.a.waiting += n;
         }
       }
@@ -416,15 +449,15 @@
         else {
           b.halt = false;
           const target = P.stopD[b.idx + b.dir];
-          b.d += b.dir * C.BUS_SPEED * this.speedF * dt;
+          b.d += b.dir * C.BUS_SPEED * this.T(L).speed * this.speedF * dt;
           if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; this.arrive(b); }
         }
         this.place(b);
       }
       // money and clock
-      const one = this.runCost() / C.DAY_SEC * dt, ad = this.promo / C.DAY_SEC * dt, run = this.buses.length * one + ad;
-      for (const b of this.buses) b.line.cost += one;
-      { const k = this.buses.length / C.DAY_SEC * dt; this.led.wage += this.wage * k; this.led.fuel += C.FUEL * k; this.led.maint += this.maint * k; this.led.promo += ad; }
+      const u = dt / C.DAY_SEC, ad = this.promo * u; let run = ad;
+      for (const b of this.buses) { const one = this.runCost(b.line) * u; b.line.cost += one; run += one; this.led.fuel += this.T(b.line).fuel * u; }
+      this.led.wage += this.wage * this.buses.length * u; this.led.maint += this.maint * this.buses.length * u; this.led.promo += ad;
       this.money -= run; this.dayCost += run;
       this.t += dt;
       if (this.today > this.best) this.best = this.today;
@@ -459,6 +492,7 @@
           this.notice(`정비 부족으로 버스 ${broke}대 고장 — 수리비 ₩${r / 1e4}만, 오늘 운행 중 멈춥니다`, 'bad'); this.repairDue = r; }
         for (const st of this.stops) { st.lostPrev = st.lostDay; st.lostDay = 0; }
         for (const b of this.buses) b.driver.today = 0;
+        this.xfersPrev = this.xfers; this.xfers = 0;
         const rec = { day: this.day, pax: this.today, income: this.dayIncome, cost: this.dayCost, lost: this.lost, led: this.led, grade: g.grade, subsidy: g.subsidy, buses: this.buses.length };
         this.led = this.newLedger();
         if (this.repairDue) { this.led.maint += this.repairDue; this.pendingCost = this.repairDue; this.repairDue = 0; }
@@ -469,18 +503,33 @@
     }
 
     arrive(b) {
-      const L = b.line, n = L.stops.length, here = this.stopOf(L.stops[b.idx]);
+      const L = b.line, n = L.stops.length, here = this.stopOf(L.stops[b.idx]), T = this.T(L);
       const off = b.pax.get(here.id);
       if (off) { b.load -= off; b.pax.delete(here.id); }
+      // transfer riders get off here and queue for their second bus (no second fare)
+      if (b.xfer.length) b.xfer = b.xfer.filter(g => {
+        if (g.at !== here.id) return true;
+        b.load -= g.n;
+        if (this.byId.has(g.fin) && here.reach.includes(this.stopOf(g.fin))) {
+          let q = here.wait.get(g.fin);
+          if (!q) here.wait.set(g.fin, q = []);
+          q.push({ n: g.n, t: this.t, free: true }); here.waiting += g.n; this.xfers += g.n;
+        }
+        return false;
+      });
       if (b.idx === 0) b.dir = 1; else if (b.idx === n - 1) b.dir = -1;
-      // board everybody whose destination lies ahead on this line
-      for (let i = b.idx + b.dir; i >= 0 && i < n && b.load < C.BUS_CAP; i += b.dir) {
+      // board everybody whose (next) destination lies ahead on this line
+      for (let i = b.idx + b.dir; i >= 0 && i < n && b.load < b.cap; i += b.dir) {
         const dest = L.stops[i], q = here.wait.get(dest);
-        while (q && q.length && b.load < C.BUS_CAP) {
-          const take = Math.min(q[0].n, C.BUS_CAP - b.load);
-          q[0].n -= take; if (!q[0].n) q.shift();
-          here.waiting -= take; b.load += take; b.pax.set(dest, (b.pax.get(dest) || 0) + take);
-          const f = take * this.fare; this.today += take; this.money += f; this.dayIncome += f; L.pax += take; L.income += f; this.led.fare += f; b.driver.pax += take; b.driver.today += take;
+        // in-town riders with a cheaper bus to the same stop let the express pass
+        if (T.fare > 1 && !here.G && !this.stopOf(dest).G && here.lines.some(l => l.type !== 'red' && l.stops.includes(dest))) continue;
+        while (q && q.length && b.load < b.cap) {
+          const g = q[0], take = Math.min(g.n, b.cap - b.load);
+          g.n -= take; if (!g.n) q.shift();
+          here.waiting -= take; b.load += take;
+          if (g.fin !== undefined) b.xfer.push({ at: dest, fin: g.fin, n: take }); else b.pax.set(dest, (b.pax.get(dest) || 0) + take);
+          L.pax += take; b.driver.pax += take; b.driver.today += take;
+          if (!g.free) { const f = take * this.fare * T.fare; this.today += take; this.money += f; this.dayIncome += f; L.income += f; this.led.fare += f; }
         }
       }
       b.dwell = C.DWELL;

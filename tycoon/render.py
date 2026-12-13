@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from . import ground, osm
-from .config import OUT, P, PALETTE
+from .config import CITY, OUT, P, PALETTE
 from .terrain import Terrain
 from .view import View
 
@@ -35,7 +35,7 @@ def crop_box(mask, pad=40):
 def render(stage=5, tag=None, export=False):
     t0 = time.time()
     log = lambda s: print(f"[{time.time() - t0:5.1f}s] {s}", flush=True)
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     landuse, water = osm.load("landuse"), osm.load("water")
     highways, railways = osm.load("highways", area=False), osm.load("railways", area=False)
     log(f"features: landuse {len(landuse)}, water {len(water)}, highways {len(highways)}, railways {len(railways)}"
@@ -44,7 +44,7 @@ def render(stage=5, tag=None, export=False):
     textured = stage >= 4
     polys, trees, lanes, rails = ground.classify(landuse, water, highways, railways)
     landmarks = None
-    if stage >= 5:
+    if stage >= 5 and CITY == 'junggu':      # hand-made landmark fixes exist for Jung-gu only
         from . import landmarks as landmarks
         landmarks.patch_ground(polys, view)
     blds = None

@@ -42,3 +42,11 @@ node tools/balance.js                        # 헤드리스 밸런스 시뮬레�
 - `game/data/roads.json` – 차도 그래프, `game/data/demand.json` – 100m 격자 수요점
 - 주소 뒤에 `?debug` 를 붙이면 도로 그래프·수요점을 배경 위에 겹쳐 그립니다
 - 폰: PC와 같은 Wi-Fi에서 `http://<PC의 IP>:8000`
+
+## 도시 추가 (경주)
+
+`TYCOON_CITY=gyeongju python -m tycoon.render --stage 5 --export` 로 경주 지도를 렌더링하고
+`game/cities/gyeongju/` 에 게임 데이터를 내보냅니다. 도시 범위는 `tycoon/config.py` 의 `CITIES`,
+거점 목록은 `tycoon/export.py` 의 `HUBS_BY_CITY`, 게임 쪽 단계 설정(목표, 열리는 기능)은
+`game/index.html` 의 `CITIES` 에 있습니다. 경주 밸런스 시뮬레이션은 `node tools/balance_gyeongju.js`.
+주소에 `?unlock` 을 붙이면 잠긴 도시를 바로 열 수 있습니다.

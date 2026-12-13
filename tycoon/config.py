@@ -5,9 +5,17 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 OUT = ROOT / "out"
 
-# bbox (south, west, north, east) -- Jung-gu, Seoul plus margin
-LAT0, LAT1 = 37.540, 37.575
-LON0, LON1 = 126.960, 127.030
+# Which city to build:  TYCOON_CITY=gyeongju python -m tycoon.render ...   (default: junggu)
+# bbox = (south, north, west, east); a rectangle, not an administrative boundary
+CITIES = {
+    "junggu":   (37.540, 37.575, 126.960, 127.030),   # Jung-gu, Seoul plus margin
+    "gyeongju": (35.822, 35.872, 129.185, 129.240),   # Gyeongju city centre: old town, tumuli, Hwangseong-dong
+}
+import os
+CITY = os.environ.get("TYCOON_CITY", "junggu")
+LAT0, LAT1, LON0, LON1 = CITIES[CITY]
+if CITY != "junggu":            # the first city keeps its original cache / output folders
+    DATA, OUT = DATA / CITY, OUT / CITY
 
 # --- projection ------------------------------------------------------------
 SCALE = 1.15       # screen px per metre along the screen-x axis

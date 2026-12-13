@@ -5,6 +5,7 @@ const DATA = [J('roads.json'), J('demand.json'), J('projection.json')];
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 
 const P = {  // lon, lat
+  gYongsan: [126.9725, 37.5412], gWangsimni: [127.0288, 37.5610], gMapo: [126.9612, 37.5495],
   seoulStn: [126.9722, 37.5557], namdaemun: [126.9774, 37.5597], hoehyeon: [126.9822, 37.5609], myeongdong: [126.9858, 37.5650],
   euljiro1: [126.9826, 37.5660], cityhall: [126.9772, 37.5657], euljiro3: [126.9915, 37.5663], euljiro4: [126.9979, 37.5667],
   ddp: [127.0079, 37.5665], sindang: [127.0175, 37.5657], cheonggu: [127.0138, 37.5602], yaksu: [127.0106, 37.5543],
@@ -57,3 +58,21 @@ for (const [n, f, th] of [['base', s => {}], ['wage 10만 (strike)', s => s.setW
   ['maint 1만', s => s.setMaint(1e4)], ['maint 5만', s => s.setMaint(5e4)], ['promo 20만', s => s.setPromo(2e5)], ['promo 40만', s => s.setPromo(4e5)],
   ['fare down to 1900', s => {}, s => s.requestFare(s.fare - 300 < 1900 ? 1900 : s.fare - 300)], ['fare up when allowed', s => {}, s => s.requestFare(s.fare + 300)]])
   play('levers: ' + n, cbd(f), th, 6);
+
+// types and transfers (money raised so every variant can afford its buses)
+const tline = (s, keys, type, nb) => { const ids = keys.map(k => { const i = s.stops.findIndex(o => o.key === k); if (i >= 0) return s.stops[i].id; const p = s.project(...P[k]); if (s.addStop(p.x, p.y, 300)) return null; s.stops[s.stops.length - 1].key = k; return s.stops[s.stops.length - 1].id; }).filter(v => v !== null);
+  const e = s.addLine(ids, type); if (e) { console.log('   !', e); return null; } const l = s.lines[s.lines.length - 1]; for (let i = 0; i < nb; i++) s.addBus(l); return l; };
+const CBD = ['seoulStn', 'namdaemun', 'hoehyeon', 'myeongdong', 'euljiro1', 'euljiro3'];
+const rep2 = s => console.log('   lines: ' + s.lines.map(l => `${l.no}${l.type[0]} ${l.buses}대 어제 ${l.last ? l.last.pax + '명 ' + Math.round(l.last.net / 1e4) + '만' : '-'}`).join(' | ') + `  환승 ${s.xfersPrev || 0}`);
+for (const [n, f] of [
+  ['blue trunk only (4)', s => tline(s, CBD, 'blue', 4)],
+  ['green on trunk route (4)', s => tline(s, CBD, 'green', 4)],
+  ['blue trunk + blue feeder', s => { tline(s, CBD, 'blue', 4); tline(s, ['haebang', 'huam', 'seoulStn'], 'blue', 2); }],
+  ['blue trunk + green feeder', s => { tline(s, CBD, 'blue', 4); tline(s, ['haebang', 'huam', 'seoulStn'], 'green', 2); }],
+  ['green feeder alone', s => tline(s, ['haebang', 'huam', 'seoulStn'], 'green', 2)],
+  ['blue feeder alone', s => tline(s, ['haebang', 'huam', 'seoulStn'], 'blue', 2)],
+  ['red: yongsan gate-seoulStn-myeongdong (2)', s => tline(s, ['gYongsan', 'seoulStn', 'myeongdong'], 'red', 2)],
+  ['blue on the same red route (2)', s => tline(s, ['gYongsan', 'seoulStn', 'myeongdong'], 'blue', 2)],
+  ['red without a gateway (2)', s => tline(s, ['seoulStn', 'myeongdong', 'euljiro3'], 'red', 2)],
+  ['trunk + red from wangsimni gate', s => { tline(s, CBD, 'blue', 4); tline(s, ['gWangsimni', 'euljiro4', 'euljiro3'], 'red', 2); }],
+]) rep2(play('types: ' + n, s => { s.money = 8e6; f(s); }, null, 5));

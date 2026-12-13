@@ -8,10 +8,10 @@ import numpy as np
 import shapely
 from PIL import Image
 
-from .config import (DATA, KY, LAT0, LAT1, LON0, LON1, ROOT, SCALE, VIEW_AZIMUTH, ZS)
+from .config import (CITY, DATA, KY, LAT0, LAT1, LON0, LON1, ROOT, SCALE, VIEW_AZIMUTH, ZS)
 from .osm import TO_5179, TO_WGS
 
-GAME = ROOT / "game"
+GAME = ROOT / "game" if CITY == "junggu" else ROOT / "game" / "cities" / CITY   # the first city stays at the game root
 DRIVE = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential"}
 MAJOR = {"motorway", "trunk", "primary", "secondary", "tertiary"}
 TILE = 1024
@@ -19,7 +19,8 @@ HSTEP = 24          # height grid spacing in flat px
 CELL = 100.0        # demand grid in metres
 
 # hubs that are not in the station data: (name, kind, lon, lat, weight)
-HUBS = [
+HUBS_BY_CITY = {}
+HUBS_BY_CITY["junggu"] = [
     ("남대문시장", "market", 126.9774, 37.5592, 90), ("광장시장", "market", 126.9997, 37.5701, 80),
     ("동대문시장", "market", 127.0075, 37.5693, 80), ("방산시장", "market", 127.0010, 37.5683, 45),
     ("중부시장", "market", 127.0010, 37.5646, 45), ("서울중앙시장", "market", 127.0190, 37.5665, 55),
@@ -28,6 +29,17 @@ HUBS = [
     ("남산골한옥마을", "tour", 126.9937, 37.5592, 45), ("숭례문", "tour", 126.9753, 37.5600, 40),
     ("청계광장", "tour", 126.9779, 37.5692, 50), ("장충체육관", "tour", 127.0068, 37.5582, 40),
 ]
+# Gyeongju: coordinates placed by hand from memory of the city, good to a block or so
+HUBS_BY_CITY["gyeongju"] = [
+    ("시외버스터미널", "station", 129.2028, 35.8393, 170), ("성동시장·옛 경주역", "market", 129.2176, 35.8447, 110),
+    ("중앙시장", "market", 129.2087, 35.8430, 90), ("중심상가", "market", 129.2110, 35.8425, 80),
+    ("황리단길", "tour", 129.2096, 35.8377, 120), ("대릉원", "tour", 129.2125, 35.8383, 90),
+    ("첨성대", "tour", 129.2190, 35.8347, 80), ("동궁과 월지", "tour", 129.2266, 35.8347, 90),
+    ("국립경주박물관", "tour", 129.2283, 35.8293, 70), ("월정교", "tour", 129.2180, 35.8295, 50),
+    ("경주시청", "office", 129.2247, 35.8562, 60), ("동국대 캠퍼스", "school", 129.1945, 35.8625, 110),
+    ("황성공원", "tour", 129.2120, 35.8650, 50),
+]
+HUBS = HUBS_BY_CITY.get(CITY, [])
 STATION_W = 45      # per subway line serving a station
 SEOUL_STATION_W = 260
 

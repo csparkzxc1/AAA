@@ -52,7 +52,7 @@ def overpass(name, force=False):
                 js = r.json()
                 if "remark" in js and "error" in js["remark"]:
                     raise RuntimeError(js["remark"])
-                DATA.mkdir(exist_ok=True)
+                DATA.mkdir(parents=True, exist_ok=True)
                 path.write_text(r.text)
                 print(f"[fetch]   {len(js['elements'])} elements, {len(r.text) / 1e6:.1f} MB")
                 return js
