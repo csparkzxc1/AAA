@@ -1,0 +1,5 @@
+data/
+out/*
+!out/preview_4000.png
+__pycache__/
+*.pyc

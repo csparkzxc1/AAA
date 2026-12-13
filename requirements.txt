@@ -1,0 +1,7 @@
+numpy
+scipy
+pillow
+pyproj
+shapely>=2.0
+requests
+pyarrow  # only for the Overture fallback

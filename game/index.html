@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>중구 버스 타이쿤 (시제품)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #15151c; color: #fff;
+    font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; image-rendering: pixelated; }
+  #top { position: fixed; left: 0; right: 0; top: 0; padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
+    display: flex; gap: 6px; align-items: center; background: rgba(21,21,28,.88); font-size: 14px; font-weight: 700;
+    font-variant-numeric: tabular-nums; }
+  #top .cell { flex: 1; background: #2b2b33; border-radius: 8px; padding: 6px 4px; text-align: center; white-space: nowrap; }
+  #top small { display: block; font-size: 10px; font-weight: 500; color: #b4b4bc; }
+  #speed { flex: 0 0 52px; height: 44px; border: 0; border-radius: 8px; background: #f4d840; color: #15151c; font-weight: 800; font-size: 16px; }
+  #hint { position: fixed; left: 8px; right: 8px; top: calc(66px + env(safe-area-inset-top)); text-align: center; pointer-events: none;
+    font-size: 13px; line-height: 1.35; text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+  #hint b { color: #f4d840; }
+  #toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(112px + env(safe-area-inset-top)); width: max-content; max-width: 92%;
+    background: rgba(21,21,28,.92); border: 2px solid #f4d840; border-radius: 10px; padding: 8px 12px; font-size: 13px;
+    text-align: center; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #bottom { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(21,21,28,.88); }
+  #bottom button { flex: 1; height: 60px; border: 3px solid #4a4a55; border-radius: 10px; background: #2b2b33; color: #fff;
+    font-size: 16px; font-weight: 800; line-height: 1.2; }
+  #bottom button small { display: block; font-size: 11px; font-weight: 500; color: #b4b4bc; }
+  #bottom button.on { border-color: #f4d840; background: #4a4a55; }
+  #chips { position: fixed; left: 0; right: 0; bottom: calc(80px + env(safe-area-inset-bottom)); display: flex; gap: 6px; padding: 0 8px;
+    overflow-x: auto; scrollbar-width: none; pointer-events: none; }
+  #chips button { pointer-events: auto; flex: 0 0 auto; height: 32px; padding: 0 9px; border: 2px solid #4a4a55; border-radius: 16px;
+    background: rgba(21,21,28,.92); color: #fff; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #chips button.on { background: #4a4a55; }
+  #chips i { display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-right: 5px; }
+  #panel { position: fixed; left: 8px; right: 8px; bottom: calc(118px + env(safe-area-inset-bottom)); display: none;
+    background: rgba(21,21,28,.94); border: 2px solid #4a4a55; border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+  #pBtns { display: flex; gap: 6px; margin-top: 7px; }
+  #pBtns button { flex: 1; height: 40px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-size: 13px; font-weight: 700; }
+  #pBtns button.go { background: #f4d840; color: #15151c; }
+  #pBtns button.del { background: #c03a2c; }
+  #pBtns button:disabled { opacity: .4; }
+  .pos { color: #7ec454; } .neg { color: #ff6b5e; }
+  #menu { flex: 0 0 40px; height: 44px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-weight: 800; font-size: 12px; padding: 0; }
+  #info { position: fixed; inset: 0; display: none; flex-direction: column; background: #15151c; font-size: 13px; line-height: 1.5; }
+  #infoH { display: flex; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px; background: #2b2b33; }
+  #infoH button { flex: 1; height: 42px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-size: 14px; font-weight: 800; }
+  #infoH button.on { background: #f4d840; color: #15151c; }
+  #infoH #infoX { flex: 0 0 42px; background: #15151c; }
+  #infoB { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 10px calc(20px + env(safe-area-inset-bottom)); font-variant-numeric: tabular-nums; }
+  #infoB h2 { font-size: 13px; color: #b4b4bc; margin: 16px 0 6px; font-weight: 700; }
+  #infoB h2:first-child { margin-top: 2px; }
+  .card { background: #2b2b33; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .row span:last-child { text-align: right; white-space: nowrap; }
+  .big { font-size: 22px; font-weight: 800; }
+  .dim { color: #b4b4bc; }
+  .bar { height: 6px; background: #15151c; border-radius: 3px; margin: 2px 0 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #f4d840; }
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; text-align: center; }
+  .kv div { background: #15151c; border-radius: 6px; padding: 5px 2px; } .kv small { display: block; color: #b4b4bc; font-size: 10px; }
+  .card button { margin-top: 8px; width: 100%; height: 36px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-weight: 700; font-size: 13px; }
+  table.t { width: 100%; border-collapse: collapse; } table.t td, table.t th { padding: 5px 3px; text-align: right; border-bottom: 1px solid #3a3a44; white-space: nowrap; }
+  table.t th { color: #b4b4bc; font-size: 11px; font-weight: 500; } table.t td:first-child, table.t th:first-child { text-align: left; }
+  .pos { color: #53c556; }
+  .hero { display: flex; gap: 14px; align-items: center; } .hero > div:last-child { flex: 1; min-width: 0; }
+  .big small { font-size: 12px; font-weight: 500; color: #b4b4bc; }
+  .ring { width: 104px; height: 104px; flex: 0 0 104px; }
+  .grade { flex: 0 0 84px; height: 84px; border-radius: 16px; font-size: 52px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: 0; }
+  .hb { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+  .hl { flex: 0 0 74px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ht { flex: 1; height: 16px; position: relative; display: flex; }
+  .ht i { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+  .ht.stack { gap: 2px; } .ht.stack i { border-radius: 0; } .ht.stack i:last-child { border-radius: 0 4px 4px 0; }
+  .ht.div::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: #5a5a66; }
+  .ht.div i { position: absolute; top: 0; }
+  .ht u { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 1.5px dashed #b4b4bc; }
+  .hv { flex: 0 0 62px; text-align: right; font-weight: 700; white-space: nowrap; } .hv small { font-weight: 500; color: #b4b4bc; font-size: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: #d6d6dc; margin-top: 6px; align-items: center; }
+  .legend.grid b { color: #fff; } .legend svg { vertical-align: -2px; }
+  .strip, .dayc { width: 100%; display: block; }
+  .pics { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: 8px 0 2px; }
+  .pic { width: 14px; height: 18px; } .pic.bus { width: 22px; height: 12px; }
+  .people { flex: 0 0 132px; margin: 0; }
+  .scale { margin: 12px 0 4px; }
+  .track { position: relative; height: 14px; background: #15151c; border-radius: 4px; }
+  .zone { position: absolute; top: 0; bottom: 0; box-shadow: inset -2px 0 0 #2b2b33; } .zone:last-of-type { box-shadow: none; }
+  .zone em { position: absolute; inset: 0; font: 700 10px/14px sans-serif; text-align: center; color: #fff; }
+  .tick { position: absolute; top: -3px; bottom: -3px; border-left: 1.5px dashed #b4b4bc; }
+  .mk { position: absolute; top: -5px; width: 0; height: 0; margin-left: -7px; border: 7px solid transparent; border-top: 10px solid #f4d840; border-bottom: 0; filter: drop-shadow(0 0 1.5px #15151c); }
+  .mk.ghost { border-top-color: #b4b4bc; opacity: .8; }
+  .mk.inl { position: static; display: inline-block; margin: 0 3px 0 0; filter: none; }
+  .ends { position: relative; height: 16px; font-size: 10px; color: #b4b4bc; margin-top: 3px; }
+  .ends span { position: absolute; transform: translateX(-50%); white-space: nowrap; } .ends span:first-child { transform: none; } .ends span:last-child { transform: translateX(-100%); }
+  .fx { display: flex; gap: 8px; margin-top: 8px; } .fx > div { flex: 1; background: #15151c; border-radius: 8px; padding: 7px 9px; min-width: 0; }
+  .fx small, .fx span.dim { display: block; font-size: 10px; color: #b4b4bc; } .fx b { font-size: 16px; } .fx .scale { margin: 8px 0 0; } .fx .track { height: 6px; background: #2b2b33; } .fx .ends { height: 12px; }
+  .tl > div { display: flex; gap: 8px; padding: 6px 0; align-items: flex-start; border-bottom: 1px solid #3a3a44; } .tl > div:last-child { border: 0; }
+  .tl i { flex: 0 0 20px; height: 20px; border-radius: 10px; font: 800 12px/20px sans-serif; text-align: center; color: #fff; } .tl span { flex: 1; } .tl small { color: #b4b4bc; }
+  #tip { position: fixed; z-index: 5; max-width: 80%; background: #f4f4f0; color: #15151c; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; pointer-events: none; display: none; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
+  .step { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+  .step button { flex: 0 0 52px; width: 52px; height: 40px; margin: 0; font-size: 20px; background: #f4d840; color: #15151c; }
+  .step b { flex: 1; text-align: center; font-size: 18px; }
+  .days { display: flex; align-items: flex-end; gap: 4px; height: 90px; margin-top: 6px; }
+  .days div { flex: 1; text-align: center; font-size: 10px; color: #b4b4bc; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+  .days i { display: block; border-radius: 3px 3px 0 0; min-height: 2px; }
+  #over { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
+  #over div { background: #2b2b33; border: 3px solid #f4d840; border-radius: 12px; padding: 20px; margin: 20px; text-align: center; max-width: 340px; }
+  #over h1 { margin: 0 0 8px; font-size: 24px; }
+  #over p { margin: 6px 0 14px; font-size: 14px; line-height: 1.5; white-space: pre-line; }
+  #over button { height: 48px; padding: 0 24px; border: 0; border-radius: 8px; background: #f4d840; font-weight: 800; font-size: 16px; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="top">
+  <div class="cell"><small>자금</small><span id="money">-</span></div>
+  <div class="cell"><small>오늘 승객</small><span id="pax">-</span></div>
+  <div class="cell"><small id="dayn">1일차</small><span id="clock">05:00</span></div>
+  <button id="menu">회사<br>정보</button>
+  <button id="speed">1x</button>
+</div>
+<div id="hint">불러오는 중…</div>
+<div id="toast"></div>
+<div id="chips"></div>
+<div id="panel"><div id="pInfo"></div><div id="pBtns"></div></div>
+<div id="bottom">
+  <button id="bStop">정류장<small id="bStopS"></small></button>
+  <button id="bLine">노선<small id="bLineS">정류장 잇기</small></button>
+  <button id="bBus">버스<small id="bBusS"></small></button>
+</div>
+<div id="info"><div id="infoH"><button data-t="line">노선</button><button data-t="staff">직원</button><button data-t="money">자금</button><button data-t="gov">정부</button><button id="infoX">✕</button></div><div id="infoB"></div></div>
+<div id="tip"></div>
+<div id="over"><div><h1 id="overT"></h1><p id="overP"></p><button onclick="location.reload()">다시 하기</button></div></div>
+
+<script src="sim.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const DEBUG = new URLSearchParams(location.search).has('debug');
+let sim, proj, tiles = [], cam = { x: 0, y: 0, z: 0.5 }, dpr = 1, W = 0, H = 0;
+var sel = null;
+let mode = null, draft = [], draftPath = null, editing = null, speed = 1, lastT = 0, busSprites = {};
+const won = n => n >= 1e8 ? (n / 1e8).toFixed(2) + '억' : Math.round(n / 1e4).toLocaleString() + '만';
+
+// ---------------------------------------------------------------- loading
+Promise.all(['projection', 'roads', 'demand'].map(n => fetch('data/' + n + '.json').then(r => r.json()))).then(([p, roads, demand]) => {
+  proj = p;
+  sim = new BusSim.Sim(roads, demand, proj);
+  window.sim = sim;
+  tiles = proj.tiles.levels.map(() => new Map());
+  loadOcclusion();
+  const c = sim.project(126.9790, 37.5625);                 // start over City Hall / Myeong-dong
+  resize();
+  cam.z = Math.max(0.35, Math.min(W, H) / 1500);
+  cam.x = c.x - W / cam.z / 2; cam.y = c.y - H / cam.z / 2;
+  const C = sim.C;
+  $('bStopS').textContent = '₩' + won(C.STOP_COST);
+  $('bBusS').textContent = '₩' + won(C.BUS_COST);
+  setMode(null);
+  requestAnimationFrame(frame);
+});
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+}
+window.addEventListener('resize', resize);
+
+// ---------------------------------------------------------------- background tiles
+function tile(lv, tx, ty) {
+  const key = tx + '_' + ty, m = tiles[lv];
+  let t = m.get(key);
+  if (!t) {
+    t = { img: new Image(), ok: false, used: 0 };
+    t.img.onload = () => { t.ok = true; };
+    t.img.src = `tiles/${lv}/${key}.png`;
+    m.set(key, t);
+    if (lv === 0 && m.size > 28) {                           // keep phone memory bounded
+      let old = null, ok = null;
+      for (const [k, v] of m) if (!old || v.used < old.used) { old = v; ok = k; }
+      old.img.src = ''; m.delete(ok);
+    }
+  }
+  t.used = performance.now();
+  return t;
+}
+
+function drawMap() {
+  const T = proj.tiles.tile, L = proj.tiles.levels, eff = cam.z * dpr;
+  const lv = eff >= 0.7 ? 0 : eff >= 0.35 ? 1 : 2;
+  ctx.imageSmoothingEnabled = eff < 1;
+  const layer = (l, must) => {
+    const s = L[l].scale, x0 = Math.max(0, Math.floor(cam.x * s / T)), y0 = Math.max(0, Math.floor(cam.y * s / T));
+    const x1 = Math.min(L[l].nx - 1, Math.floor((cam.x + W / cam.z) * s / T)), y1 = Math.min(L[l].ny - 1, Math.floor((cam.y + H / cam.z) * s / T));
+    let all = true;
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      const t = tile(l, tx, ty);
+      if (!t.ok) { all = false; continue; }
+      if (must) ctx.drawImage(t.img, tx * T / s, ty * T / s, t.img.width / s, t.img.height / s);
+    }
+    return all;
+  };
+  if (lv < 2 && !layer(lv, false)) layer(2, true);           // coarse fallback while sharp tiles load
+  layer(lv, true);
+}
+
+// ---------------------------------------------------------------- drawing
+// Isometric box bus, pre-rendered for 16 headings per line colour (roof = line colour,
+// silver body with a blue flash, dark window band, white roof unit, head / tail lights).
+const BUS = { N: 16, S: 48, L: 26, Wd: 7, Ht: 8 };
+function busSprite(color, ang) {
+  const N = BUS.N, i = ((Math.round(ang / (2 * Math.PI) * N) % N) + N) % N, key = color + i;
+  if (busSprites[key]) return busSprites[key];
+  const c = document.createElement('canvas'); c.width = c.height = BUS.S;
+  const g = c.getContext('2d'), a = i / N * 2 * Math.PI, ky = proj.ky, o = BUS.S / 2;
+  const fx = Math.cos(a), fy = Math.sin(a) * ky, sx = -Math.sin(a), sy = Math.cos(a) * ky;
+  // point in bus space: u along the body (-1..1), v across (-1..1), z height (0..1)
+  const P = (u, v, z) => [o + u * BUS.L / 2 * fx + v * BUS.Wd / 2 * sx, o + 5 + u * BUS.L / 2 * fy + v * BUS.Wd / 2 * sy - z * BUS.Ht];
+  const quad = (col, ...p) => { g.fillStyle = col; g.beginPath(); p.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); };
+  quad('#1c1c24', P(-1.12, -1.3, 0), P(1.12, -1.3, 0), P(1.12, 1.3, 0), P(-1.12, 1.3, 0));          // dark base under the bus
+  const side = v => {                                                                            // long side at v = +-1
+    quad('#d6d6dc', P(-1, v, 0.12), P(1, v, 0.12), P(1, v, 0.5), P(-1, v, 0.5));
+    quad('#3474c8', P(-0.75, v, 0.14), P(-0.35, v, 0.14), P(-0.2, v, 0.48), P(-0.6, v, 0.48));
+    quad('#15151c', P(-1, v, 0.5), P(1, v, 0.5), P(1, v, 0.86), P(-1, v, 0.86));
+    quad(color, P(-1, v, 0.86), P(1, v, 0.86), P(1, v, 1), P(-1, v, 1));
+    quad('#15151c', P(-0.72, v, 0), P(-0.5, v, 0), P(-0.5, v, 0.2), P(-0.72, v, 0.2));
+    quad('#15151c', P(0.55, v, 0), P(0.77, v, 0), P(0.77, v, 0.2), P(0.55, v, 0.2));
+  };
+  const end = u => {                                                                             // front (u = 1) or rear (u = -1)
+    quad('#d6d6dc', P(u, -1, 0.12), P(u, 1, 0.12), P(u, 1, 0.45), P(u, -1, 0.45));
+    quad(u > 0 ? '#2b2b33' : '#15151c', P(u, -0.85, 0.45), P(u, 0.85, 0.45), P(u, 0.85, 0.88), P(u, -0.85, 0.88));
+    quad(color, P(u, -1, 0.88), P(u, 1, 0.88), P(u, 1, 1), P(u, -1, 1));
+    const lamp = u > 0 ? '#f4d840' : '#ff3b30';
+    quad(lamp, P(u, -0.95, 0.15), P(u, -0.6, 0.15), P(u, -0.6, 0.38), P(u, -0.95, 0.38));
+    quad(lamp, P(u, 0.6, 0.15), P(u, 0.95, 0.15), P(u, 0.95, 0.38), P(u, 0.6, 0.38));
+  };
+  if (sy > 0.01) side(1); else if (sy < -0.01) side(-1);          // only the faces turned towards the camera
+  if (fy > 0.01) end(1); else if (fy < -0.01) end(-1);
+  quad(color, P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1));                                 // roof
+  quad('#f4f4f0', P(-0.1, -0.6, 1.1), P(0.6, -0.6, 1.1), P(0.6, 0.6, 1.1), P(-0.1, 0.6, 1.1));      // roof unit
+  quad('#15151c', P(-0.5, -0.4, 1.03), P(-0.3, -0.4, 1.03), P(-0.3, 0.4, 1.03), P(-0.5, 0.4, 1.03));
+  // hard pixel edges: no half-transparent anti-aliasing
+  const im = g.getImageData(0, 0, BUS.S, BUS.S), d = im.data;
+  for (let k = 3; k < d.length; k += 4) d[k] = d[k] > 110 ? 255 : 0;
+  g.putImageData(im, 0, 0);
+  return busSprites[key] = c;
+}
+
+// ---- occlusion by buildings (depth mask exported by the renderer)
+let occ = null;
+function loadOcclusion() {
+  const o = proj.occlusion; if (!o) return;
+  const im = new Image();
+  im.onload = () => {
+    const c = document.createElement('canvas'); c.width = o.w; c.height = o.h;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, o.w, o.h).data, z = new Uint16Array(o.w * o.h);
+    for (let i = 0, k = 0; i < z.length; i++, k += 4) z[i] = d[k] << 8 | d[k + 1];
+    occ = { w: o.w, h: o.h, s: o.scale, z }; c.width = c.height = 0;
+  };
+  im.src = o.file;
+}
+/** is something at screen (x, y) whose ground position has flat row fy hidden behind a building? */
+function hidden(x, y, fy) {
+  if (!occ) return false;
+  const i = x * occ.s | 0, j = y * occ.s | 0;
+  if (i < 0 || j < 0 || i >= occ.w || j >= occ.h) return false;
+  const z = occ.z[j * occ.w + i];
+  return z > 0 && z - 1 > fy + 3;
+}
+/** path resampled every few px, each point flagged: 0 visible, 1 tunnel, 2 behind a building */
+function display(path) {
+  if (path._disp && path._occ === !!occ) return path._disp;
+  const out = [], p = path.pts;
+  for (let i = 1; i < p.length; i++) {
+    const A = p[i - 1], B = p[i], n = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / 4));
+    if (i === 1) out.push({ x: A.x, y: A.y, k: 0 });
+    for (let s = 1; s <= n; s++) { const f = s / n, x = A.x + (B.x - A.x) * f, y = A.y + (B.y - A.y) * f, fy = A.fy + (B.fy - A.fy) * f;
+      out.push({ x, y, k: B.tun ? 1 : hidden(x, y, fy) ? 2 : 0 }); }
+  }
+  path._occ = !!occ;
+  return path._disp = out;
+}
+
+function pathStroke(path, color, w) {
+  // solid where the road is visible; faint dashes in tunnels and behind buildings
+  const pts = display(path);
+  for (const hid of [1, 0]) {
+    ctx.beginPath();
+    let open = false;
+    for (let i = 1; i < pts.length; i++) {
+      if ((pts[i].k ? 1 : 0) !== hid) { open = false; continue; }
+      if (!open) { ctx.moveTo(pts[i - 1].x, pts[i - 1].y); open = true; }
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
+    ctx.lineJoin = ctx.lineCap = 'round';
+    if (hid) { ctx.setLineDash([3 / cam.z, 7 / cam.z]); ctx.globalAlpha = 0.55; ctx.strokeStyle = color; ctx.lineWidth = w * 0.6 / cam.z; ctx.stroke(); }
+    else { ctx.setLineDash([]); ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#15151c'; ctx.lineWidth = (w + 3) / cam.z; ctx.stroke();
+      ctx.strokeStyle = color; ctx.lineWidth = w / cam.z; ctx.stroke(); }
+  }
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+}
+
+// bus sprite with the pixels that fall behind a nearer building cut away
+const clipCv = document.createElement('canvas'); clipCv.width = clipCv.height = BUS.S;
+const clipG = clipCv.getContext('2d', { willReadFrequently: true });
+function drawBus(b, k) {
+  const sp = busSprite(b.line.color, b.ang || 0), S = BUS.S, x0 = b.x - S / 2 * k, y0 = b.y - (S / 2 + 5) * k;
+  let src = sp;
+  if (occ) {
+    clipG.clearRect(0, 0, S, S); clipG.drawImage(sp, 0, 0);
+    const im = clipG.getImageData(0, 0, S, S), d = im.data; let cut = 0, all = 0;
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const a = (j * S + i) * 4 + 3;
+      if (d[a]) { all++; if (hidden(x0 + (i + 0.5) * k, y0 + (j + 0.5) * k, b.fy)) { d[a] = 0; cut++; } } }
+    if (cut) { clipG.putImageData(im, 0, 0); src = clipCv; }
+    if (cut > all * 0.6) { ctx.globalAlpha = 0.28; ctx.drawImage(sp, x0, y0, S * k, S * k); ctx.globalAlpha = 1; }   // ghost so it can still be followed
+  }
+  ctx.drawImage(src, x0, y0, S * k, S * k);
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#15151c'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * dpr * cam.z, -cam.y * dpr * cam.z);
+  drawMap();
+  const vx0 = cam.x, vy0 = cam.y, vx1 = cam.x + W / cam.z, vy1 = cam.y + H / cam.z, px = 1 / cam.z;
+  const vis = (x, y, m) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
+
+  if (mode === 'stop' || DEBUG) {
+    // where stops can go (roads) and where the riders are (demand)
+    ctx.beginPath();
+    for (const e of sim.edges) {
+      if (e.tun || e.x1 < vx0 || e.x0 > vx1 || e.y1 < vy0 || e.y0 > vy1) continue;
+      ctx.moveTo(e.x[0], e.y[0]);
+      for (let k = 1; k < e.x.length; k++) ctx.lineTo(e.x[k], e.y[k]);
+    }
+    ctx.strokeStyle = DEBUG ? 'rgba(255,0,255,.9)' : 'rgba(255,255,255,.55)'; ctx.lineWidth = 1.5 * px; ctx.stroke();
+    for (const d of sim.demand) {
+      let x = d.x, y = d.y;
+      if (DEBUG) { const p = sim.project(d.lon, d.lat); x = p.x; y = p.y; }   // exercise the shared projection
+      if (!vis(x, y, 40)) continue;
+      const r = (d.t === 'h' ? 5 + Math.sqrt(d.w) * 0.6 : 2 + Math.sqrt(d.w) * 0.9) * Math.max(0.8, Math.min(px, 2.2));
+      ctx.fillStyle = d.t === 'r' ? 'rgba(255,150,40,.6)' : d.t === 'o' ? 'rgba(60,160,255,.6)' : 'rgba(255,230,60,.95)';
+      ctx.beginPath();
+      if (d.t === 'h') ctx.rect(x - r, y - r / 2, 2 * r, r); else ctx.ellipse(x, y, r, r / 2, 0, 0, 7);
+      ctx.fill();
+      if (d.t === 'h') { ctx.strokeStyle = '#15151c'; ctx.lineWidth = px; ctx.stroke();
+        if (cam.z > 0.3) { ctx.font = `bold ${11 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+          ctx.strokeStyle = '#15151c'; ctx.lineWidth = 3 * px; ctx.strokeText(d.name, x, y - r); ctx.fillText(d.name, x, y - r); } }
+    }
+    // catchment of existing stops (a 300 m circle on the ground is a 2:1 ellipse on screen)
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.5 * px; ctx.setLineDash([5 * px, 4 * px]);
+    const rx = sim.C.RADIUS / sim.mx, ry = sim.C.RADIUS / sim.my;
+    for (const s of sim.stops) { ctx.beginPath(); ctx.ellipse(s.x, s.y, rx, ry, 0, 0, 7); ctx.stroke(); }
+    ctx.setLineDash([]);
+  }
+
+  if (sel && sel.type === 'new') {
+    // what the stop being considered would catch
+    const p = sel.pv, rx = sim.C.RADIUS / sim.mx, ry = sim.C.RADIUS / sim.my;
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, rx, ry, 0, 0, 7);
+    ctx.fillStyle = p.err ? 'rgba(255,60,48,.22)' : 'rgba(244,216,64,.25)'; ctx.fill();
+    ctx.strokeStyle = p.err ? '#ff3b30' : '#f4d840'; ctx.lineWidth = 2.5 * px; ctx.stroke();
+    ctx.fillStyle = '#15151c'; ctx.fillRect(p.x - px, p.y - 14 * px, 2 * px, 14 * px);
+    ctx.beginPath(); ctx.arc(p.x, p.y - 14 * px, 7 * px, 0, 7); ctx.fillStyle = '#f4d840'; ctx.fill(); ctx.strokeStyle = '#15151c'; ctx.lineWidth = 2 * px; ctx.stroke();
+  }
+  const selLine = sel && sel.type === 'line' ? sel.line : null;
+  for (const l of sim.lines) if (l !== selLine && l !== editing) pathStroke(l.path, l.color, mode === "bus" ? 6 : 4);
+  if (selLine && selLine !== editing) pathStroke(selLine.path, selLine.color, 8);
+  if (draftPath) pathStroke(draftPath, '#f4f4f0', 4);
+
+  for (const s of sim.stops) {
+    if (!vis(s.x, s.y, 60)) continue;
+    const sel = draft.includes(s.id), r = (sel ? 8 : 6) * px, picked = window.sel && window.sel.stop === s;
+    ctx.fillStyle = '#15151c'; ctx.fillRect(s.x - px, s.y - 14 * px, 2 * px, 14 * px);
+    ctx.beginPath(); ctx.arc(s.x, s.y - 14 * px, r, 0, 7);
+    ctx.fillStyle = sel ? '#f4d840' : s.lines.length ? s.lines[0].color : '#f4f4f0'; ctx.fill();
+    ctx.strokeStyle = '#15151c'; ctx.lineWidth = 2 * px; ctx.stroke();
+    if (picked) { ctx.beginPath(); ctx.arc(s.x, s.y - 14 * px, r + 7 * px, 0, 7); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2 * px; ctx.setLineDash([4 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]); }
+    // patience ring: fills as the longest-waiting passengers get close to leaving
+    if (s.waiting) { let old = sim.t; for (const q of s.wait.values()) if (q.length && q[0].t < old) old = q[0].t;
+      const a = Math.min(1, (sim.t - old) / sim.C.PATIENCE);
+      if (a > 0.15) { ctx.beginPath(); ctx.arc(s.x, s.y - 14 * px, r + 3.5 * px, -Math.PI / 2, -Math.PI / 2 + a * 2 * Math.PI);
+        ctx.strokeStyle = a > 0.7 ? '#ff3b30' : '#f4d840'; ctx.lineWidth = 3.5 * px; ctx.lineCap = 'butt'; ctx.stroke(); } }
+    if (sel) { ctx.fillStyle = '#15151c'; ctx.font = `bold ${10 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(draft.indexOf(s.id) + 1, s.x, s.y - 10.5 * px); }
+  }
+
+  for (const b of sim.buses) {
+    if (b.tun || !vis(b.x, b.y, 40)) continue;
+    // one sprite pixel = one map pixel when zoomed in; never smaller than ~20 px on screen
+    const k = Math.max(1, 0.8 / cam.z);
+    ctx.imageSmoothingEnabled = false;
+    drawBus(b, k);
+    if (b.halt) { ctx.font = `bold ${13 * k}px sans-serif`; ctx.textAlign = 'center'; ctx.strokeStyle = '#15151c'; ctx.lineWidth = 3 * k; ctx.strokeText('✕', b.x, b.y - 22 * k); ctx.fillStyle = '#ff3b30'; ctx.fillText('✕', b.x, b.y - 22 * k); }
+    if (b.load) { ctx.fillStyle = '#15151c'; ctx.fillRect(b.x - 7 * k, b.y - 19 * k, 14 * k, 2.5 * k);
+      ctx.fillStyle = b.load >= sim.C.BUS_CAP ? '#ff3b30' : '#7ec454'; ctx.fillRect(b.x - 7 * k, b.y - 19 * k, 14 * k * b.load / sim.C.BUS_CAP, 2.5 * k); }
+  }
+
+  // waiting counts above the stops
+  ctx.font = `bold ${12 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const s of sim.stops) {
+    if (!s.waiting || !vis(s.x, s.y, 60)) continue;
+    const t = String(s.waiting), w = (ctx.measureText(t).width + 8 * px), y = s.y - 30 * px;
+    ctx.fillStyle = s.waiting > 60 ? '#c03a2c' : '#15151c'; ctx.fillRect(s.x - w / 2, y - 8 * px, w, 16 * px);
+    ctx.fillStyle = '#fff'; ctx.fillText(t, s.x, y + px);
+  }
+  // passengers who just gave up
+  for (const s of sim.stops) {
+    if (!s.gone || !vis(s.x, s.y, 60)) continue;
+    const a = (sim.t - s.gone.t) / 1.5; if (a > 1) continue;
+    const t = '−' + s.gone.n, y = s.y - (46 + 14 * a) * px;
+    ctx.globalAlpha = 1 - a * a; ctx.font = `bold ${14 * px}px sans-serif`;
+    ctx.strokeStyle = '#15151c'; ctx.lineWidth = 3 * px; ctx.strokeText(t, s.x, y); ctx.fillStyle = '#ff6b5e'; ctx.fillText(t, s.x, y);
+    ctx.globalAlpha = 1;
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+
+// ---------------------------------------------------------------- HUD
+let toastTimer = 0;
+function toast(msg, ms = 2200) { const t = $('toast'); t.innerHTML = msg; t.style.opacity = 1; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.opacity = 0, ms); }
+
+function hud() {
+  const C = sim.C, h = sim.hour;
+  $('money').textContent = '₩' + won(sim.money);
+  $('money').style.color = sim.money < sim.runCost() * Math.max(1, sim.buses.length) ? '#ff6b5e' : '#fff';
+  $('pax').textContent = sim.today.toLocaleString() + ' / ' + C.GOAL.toLocaleString();
+  $('dayn').textContent = sim.day + '일차';
+  $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
+  for (const ev of sim.events.splice(0)) {
+    if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost;
+      toast(`<b>${r.day}일차 결산</b> 승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : ''), 5000); }
+    if (ev.type === 'win' || ev.type === 'lose') {
+      $('overT').textContent = ev.type === 'win' ? '🎉 클리어!' : '💸 파산';
+      $('overP').textContent = ev.type === 'win'
+        ? `${sim.day}일차에 하루 승객 ${C.GOAL.toLocaleString()}명 달성!\n노선 ${sim.lines.length}개 · 버스 ${sim.buses.length}대 · 정류장 ${sim.stops.length}개`
+        : `${sim.day}일차에 자금이 바닥났습니다.\n하루 최고 승객 ${sim.best.toLocaleString()}명\n수요가 큰 곳(노란 거점·파란 업무지)을 이어 보세요.`;
+      $('over').style.display = 'flex';
+    }
+  }
+}
+
+// ---- line chips (one per line: today's riders and profit) and the selection panel
+const chipEl = new Map(); let uiT = 0;
+const signed = n => `<span class="${n >= 0 ? 'pos' : 'neg'}">${n >= 0 ? '+' : '−'}₩${won(Math.abs(n))}</span>`;
+const LEVEL = v => v < 300 ? ['낮음', '★☆☆☆'] : v < 700 ? ['보통', '★★☆☆'] : v < 1200 ? ['높음', '★★★☆'] : ['매우 높음', '★★★★'];
+function chips() {
+  for (const [l, el] of chipEl) if (!sim.lines.includes(l)) { el.remove(); chipEl.delete(l); }
+  for (const l of sim.lines) {
+    let el = chipEl.get(l);
+    if (!el) { el = document.createElement('button'); el.onclick = () => { setMode(null); select(sel && sel.line === l ? null : { type: 'line', line: l }); }; $('chips').appendChild(el); chipEl.set(l, el); }
+    el.innerHTML = `<i style="background:${l.color}"></i>${l.pax.toLocaleString()}명 ${l.buses ? signed(l.income - l.cost) : '<span class="neg">버스 없음</span>'}`;
+    el.style.borderColor = l.color; el.classList.toggle('on', !!sel && sel.line === l);
+  }
+}
+function panelInfo() {
+  if (!sel) return;
+  const C = sim.C; let h = '';
+  if (sel.type === 'line') { const l = sel.line;
+    h = `<b style="color:${l.color}">● ${l.no}번 노선</b> 정류장 ${l.stops.length}개 · 버스 ${l.buses}대 · 편도 ${(l.path.len / 1000).toFixed(1)}km<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
+      (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '');
+  } else if (sel.type === 'stop') { const s = sel.stop;
+    h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.join(', ') : ''}<br>대기 ${s.waiting}명 · ` +
+      (s.lines.length ? `노선 ${s.lines.length}개` : '<span class="neg">노선 없음 — 승객이 타지 못합니다</span>');
+  } else { const p = sel.pv, [name, stars] = LEVEL(p.score);
+    h = p.err ? `<span class="neg">${p.err}</span>` : `<b>수요 ${name}</b> <span style="color:#f4d840">${stars}</span><br>주거 ${Math.round(p.R)} · 업무 ${Math.round(p.O)}${p.names.length ? ' · 거점 ' + p.names.join(', ') : ''}`;
+  }
+  $('pInfo').innerHTML = h;
+}
+function select(x) {
+  sel = x;
+  const B = $('pBtns'); B.innerHTML = '';
+  $('panel').style.display = sel ? 'block' : 'none';
+  if (!sel) return;
+  const C = sim.C, btn = (label, cls, fn) => { const b = document.createElement('button'); b.innerHTML = label; b.className = cls; b.onclick = () => fn(b); B.appendChild(b); return b; };
+  const twice = (label, fn) => btn(label, 'del', b => { if (b.armed) return fn(); b.armed = true; b.textContent = '한 번 더 탭'; setTimeout(() => { b.armed = false; b.innerHTML = label; }, 2500); });
+  if (sel.type === 'line') { const l = sel.line;
+    btn(`버스 +1<br><small>₩${won(C.BUS_COST)}</small>`, 'go', () => { const e = sim.addBus(l); if (e) toast(e); panelInfo(); });
+    btn(`버스 −1<br><small>+₩${won(C.BUS_COST * C.REFUND)}</small>`, '', () => { const e = sim.removeBus(l); if (e) toast(e); panelInfo(); });
+    btn('정류장<br>수정', '', () => { select(null); editing = l; draft = l.stops.slice(); draftPath = l.path; setMode('line'); });
+    twice('노선<br>삭제', () => { sim.removeLine(l); select(null); toast('노선을 삭제했습니다'); });
+  } else if (sel.type === 'stop') { const s = sel.stop;
+    twice(`정류장 삭제 (+₩${won(C.STOP_COST * C.REFUND)})`, () => { const e = sim.removeStop(s); select(null); toast(e || '정류장을 삭제했습니다'); });
+  } else if (!sel.pv.err) {
+    btn(`여기에 설치 ₩${won(C.STOP_COST)}`, 'go', () => { const p = sel.pv, e = sim.addStop(p.x, p.y, 6); select(null); if (e) toast(e); });
+  }
+  panelInfo();
+}
+
+// ---------------------------------------------------------------- company information screen (game is paused while open)
+let infoTab = null;
+const W_ = n => '₩' + won(n);
+function infoHTML(tab) {
+  const C = sim.C, L = sim.led, nb = sim.buses.length, dayF = (sim.t % C.DAY_SEC) / C.DAY_SEC;
+  const INK2 = '#b4b4bc', GOOD = '#0aac23', BAD = '#eb6263';
+  const CAT = { wage: ['임금', '#338ced'], fuel: ['연료', '#e76624'], maint: ['정비', '#00a888'], promo: ['홍보', '#d28e05'], invest: ['투자', '#e24d8b'], fine: ['과징금', '#9887ef'] };
+  const step = (act, label, d) => `<div class="step"><button data-act="${act}" data-d="${-d}">−</button><b>${label}</b><button data-act="${act}" data-d="${d}">+</button></div>`;
+  const pct = f => (f >= 1 ? '+' : '−') + Math.abs(Math.round((f - 1) * 100)) + '%';
+  const tip = t => `data-tip="${t}"`;
+  const dot = c => `<i class="sw" style="background:${c}"></i>`;
+  const delta = n => `<span class="${n >= 0 ? 'pos' : 'neg'}">${n >= 0 ? '▲' : '▼'} ₩${won(Math.abs(n))}</span>`;
+  const tiles = a => `<div class="kv">${a.map(([k, v]) => `<div><small>${k}</small>${v}</div>`).join('')}</div>`;
+  /** horizontal scale with zones, ticks and a marker: where a setting sits in its range */
+  const scale = (min, max, val, o = {}) => { const X = v => Math.max(0, Math.min(100, (v - min) / (max - min) * 100));
+    return `<div class="scale"><div class="track">${(o.zones || []).map(z => `<i class="zone" style="left:${X(z[0])}%;width:${X(z[1]) - X(z[0])}%;background:${z[2]}" ${tip(z[3] || '')}>${z[4] ? `<em>${z[4]}</em>` : ''}</i>`).join('')}
+      ${(o.ticks || []).map(t => `<i class="tick" style="left:${X(t[0])}%"></i>`).join('')}
+      ${o.ghost !== undefined ? `<i class="mk ghost" style="left:${X(o.ghost)}%"></i>` : ''}<i class="mk" style="left:${X(val)}%"></i></div>
+      <div class="ends">${(o.labels || [[min, o.fmt ? o.fmt(min) : min], [max, o.fmt ? o.fmt(max) : max]]).map(l => `<span style="left:${X(l[0])}%">${l[1]}</span>`).join('')}</div></div>`; };
+  /** one bar row: label | bar | one value */
+  const bar = (label, v, max, color, val, t) => `<div class="hb" ${tip(t || '')}><span class="hl">${label}</span><span class="ht"><i style="width:${max ? Math.max(v > 0 ? 1.5 : 0, v / max * 100) : 0}%;background:${color}"></i></span><span class="hv">${val}</span></div>`;
+  const ring = (f, color, big, small) => { const r = 42, c = 2 * Math.PI * r, g = Math.min(1, f);
+    return `<svg class="ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="${r}" fill="none" stroke="#15151c" stroke-width="9"/>
+      <circle cx="50" cy="50" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${g * c} ${c}" transform="rotate(-90 50 50)"/>
+      <text x="50" y="50" text-anchor="middle" fill="#fff" font-size="22" font-weight="800">${big}</text><text x="50" y="66" text-anchor="middle" fill="${INK2}" font-size="10">${small}</text></svg>`; };
+  const person = c => `<svg class="pic" viewBox="0 0 12 16"><circle cx="6" cy="3.2" r="3" fill="${c}"/><path d="M1 16v-5a5 5 0 0 1 10 0v5z" fill="${c}"/></svg>`;
+  const busPic = c => `<svg class="pic bus" viewBox="0 0 22 12"><rect x="0" y="1" width="22" height="8.5" rx="2" fill="${c}"/><rect x="2" y="2.6" width="18" height="3" fill="#15151c"/><circle cx="5.5" cy="10" r="2" fill="#15151c"/><circle cx="16.5" cy="10" r="2" fill="#15151c"/></svg>`;
+
+  if (tab === 'line') {
+    const tot = sim.today, mxP = Math.max(1, ...sim.lines.map(l => l.pax)), mxN = Math.max(1, ...sim.lines.map(l => Math.abs(l.income - l.cost)));
+    let h = `<div class="card hero">${ring(tot / C.GOAL, '#f4d840', Math.round(tot / C.GOAL * 100) + '%', '목표 달성')}<div><div class="dim">오늘 승객</div><div class="big">${tot.toLocaleString()}<small> / ${C.GOAL.toLocaleString()}명</small></div>
+      ${tiles([['노선', sim.lines.length], ['버스', nb], ['정류장', sim.stops.length]])}</div></div>`;
+    if (!sim.lines.length) return h + '<div class="card dim">아직 노선이 없습니다. 정류장을 놓고 노선을 이어 보세요.</div>';
+    h += `<h2>노선별 오늘 승객</h2><div class="card">${sim.lines.map(l => bar(`${dot(l.color)}${l.no}번`, l.pax, mxP, l.color, l.pax.toLocaleString(), `${l.no}번 · 승객 ${l.pax}명 · 버스 ${l.buses}대`)).join('')}</div>
+      <h2>노선별 오늘 손익 <span class="dim">· 왼쪽 적자, 오른쪽 흑자</span></h2><div class="card">${sim.lines.map(l => { const n = l.income - l.cost, w = Math.abs(n) / mxN * 50;
+        return `<div class="hb" ${tip(`${l.no}번 · 수입 ₩${won(l.income)} − 운영비 ₩${won(l.cost)}`)}><span class="hl">${dot(l.color)}${l.no}번</span><span class="ht div"><i style="${n >= 0 ? 'left:50%' : `right:50%`};width:${Math.max(1, w)}%;background:${n >= 0 ? GOOD : BAD};border-radius:${n >= 0 ? '0 4px 4px 0' : '4px 0 0 4px'}"></i></span><span class="hv">${n >= 0 ? '+' : '−'}${won(Math.abs(n))}</span></div>`; }).join('')}</div>`;
+    // strip map per line: stops spaced by distance, circle size = people waiting, buses where they are now
+    h += sim.lines.map((l, i) => { const Wd = 330, x = d => 14 + d / l.path.len * (Wd - 28), st = l.stops.map(id => sim.stopOf(id));
+      const mw = Math.max(20, ...st.map(s => s.waiting)), names = st.map(s => s.names[0] || '');
+      const lost = st.reduce((a, s) => a + s.lostDay, 0), wait = st.reduce((a, s) => a + s.waiting, 0);
+      return `<h2>${dot(l.color)}${l.no}번 노선 <span class="dim">· ${(l.path.len / 1000).toFixed(1)}km · ${names.filter(Boolean).slice(0, 3).join(' – ') || '거점 없음'}</span></h2><div class="card">
+        <svg class="strip" viewBox="0 0 ${Wd} 64"><line x1="14" y1="30" x2="${Wd - 14}" y2="30" stroke="${l.color}" stroke-width="4" stroke-linecap="round"/>
+          ${sim.buses.filter(b => b.line === l).map(b => `<rect x="${x(b.d) - 6}" y="12" width="12" height="7" rx="2" fill="#fff" stroke="#15151c" stroke-width="1"/><path d="M${x(b.d) - 3} 20h6l-3 4z" fill="#fff"/>`).join('')}
+          ${st.map((s, k) => { const r = 4 + 8 * Math.sqrt(s.waiting / mw), cx = x(l.path.stopD[k]);
+            return `<g ${tip(`${names[k] || '정류장'} · 대기 ${s.waiting}명 · 오늘 놓침 ${s.lostDay}명`)}><circle cx="${cx}" cy="30" r="${r + 2}" fill="#2b2b33"/><circle cx="${cx}" cy="30" r="${r}" fill="${s.lostDay > s.waiting && s.lostDay >= 30 ? BAD : '#fff'}"/><circle cx="${cx}" cy="30" r="16" fill="transparent"/>
+              ${k === 0 || k === st.length - 1 ? `<text x="${cx}" y="58" text-anchor="${k ? 'end' : 'start'}" dx="${k ? 10 : -10}" fill="${INK2}" font-size="10">${names[k] || (k ? '종점' : '기점')}</text>` : ''}</g>`; }).join('')}</svg>
+        ${i ? '' : `<div class="legend"><span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#fff"/></svg> 원 크기 = 대기 인원</span><span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="${BAD}"/></svg> 놓친 승객 많음</span><span><svg width="14" height="12"><rect x="1" y="2" width="12" height="7" rx="2" fill="#fff"/></svg> 버스 위치</span></div>`}
+        <div class="pics">${l.buses ? busPic(l.color).repeat(Math.min(l.buses, 14)) + (l.buses > 14 ? ` +${l.buses - 14}` : '') : '<span class="neg">✕ 버스 없음</span>'}<span class="dim"> ${l.buses}대</span></div>
+        ${tiles([['승객', l.pax.toLocaleString()], ['대기', wait], ['놓침', lost], ['버스당 승객', l.buses ? Math.round(l.pax / l.buses) : '–'], ['대당 하루 왕복', (C.DAY_SEC / (2 * l.path.len / (C.BUS_SPEED * sim.speedF) + 2 * (l.stops.length - 1) * C.DWELL)).toFixed(1) + '회'], ['어제', l.last ? l.last.pax.toLocaleString() : '–']])}
+        <button data-line="${i}">지도에서 보기 · 수정</button></div>`; }).join('');
+    return h;
+  }
+
+  if (tab === 'staff') {
+    const by = sim.lines.map(l => [l, sim.buses.filter(b => b.line === l)]).filter(x => x[1].length), mx = Math.max(1, ...sim.buses.map(b => b.driver.today));
+    const labor = sim.strike ? ['✕ 파업 중', 'neg'] : sim.wage <= C.STRIKE_WAGE ? ['! 내일부터 파업', 'neg'] : sim.wage < C.WAGE ? ['△ 불만', ''] : sim.wage > C.WAGE ? ['✓ 좋음', 'pos'] : ['– 보통', ''];
+    return `<div class="card hero"><div class="pics people">${nb ? by.map(([l, bs]) => person(l.color).repeat(bs.length)).join('') : '<span class="dim">기사 없음</span>'}</div>
+        <div><div class="dim">운전기사</div><div class="big">${nb}<small>명</small></div><div class="dim">하루 임금 ₩${won(nb * sim.wage)}</div></div></div>
+      ${by.length ? `<div class="legend" style="margin:-2px 4px 8px">${by.map(([l, bs]) => `<span>${dot(l.color)}${l.no}번 ${bs.length}명</span>`).join('')}</div>` : ''}
+      <h2>임금 조절 <span class="dim">· 기사 1인 일급</span></h2><div class="card">${step('wage', W_(sim.wage), 10000)}
+        ${scale(C.WAGE_MIN, C.WAGE_MAX, sim.wage, { zones: [[C.WAGE_MIN, C.STRIKE_WAGE + 5000, BAD, '이 구간은 매일 오전 파업', '파업'], [C.STRIKE_WAGE + 5000, C.WAGE_MAX, '#4a4a55', '']], ticks: [[C.WAGE]], labels: [[C.WAGE_MIN, '10만'], [C.WAGE, '기준 14만'], [C.WAGE_MAX, '20만']] })}
+        <div class="fx"><div><small>운행 속도</small><b class="${sim.speedF > 1 ? 'pos' : sim.speedF < 1 ? 'neg' : ''}">${pct(sim.speedF)}</b>${scale(0.8, 1.12, sim.speedF, { ticks: [[1]], labels: [] })}</div>
+          <div><small>노사 관계</small><b class="${labor[1]}">${labor[0]}</b><span class="dim">${sim.wage <= C.STRIKE_WAGE ? `오전 ${C.STRIKE_UNTIL_H}시까지 운행 중단` : '11만 이하면 파업'}</span></div></div></div>
+      ${nb ? `<h2>기사별 오늘 수송 인원</h2><div class="card">${sim.buses.slice().sort((a, b) => b.driver.today - a.driver.today).map(b =>
+        bar(`${dot(b.line.color)}${b.driver.name}`, b.driver.today, mx, b.line.color, b.driver.today, `${b.driver.name} #${b.no} · ${b.line.no}번 · 근속 ${sim.day - b.driver.hired + 1}일 · 누적 ${b.driver.pax.toLocaleString()}명`)).join('')}
+        <div class="dim" style="margin-top:6px">막대를 탭하면 근속·누적이 나옵니다. 버스를 팔면 그 기사는 퇴사합니다.</div></div>` : ''}`;
+  }
+
+  if (tab === 'money') {
+    const inc = L.fare + L.subsidy + L.refund, cost = { wage: L.wage, fuel: L.fuel, maint: L.maint, promo: L.promo, invest: L.bus + L.stop, fine: L.fine };
+    const out = Object.values(cost).reduce((a, b) => a + b, 0), mx = Math.max(1, inc, out);
+    const H = sim.history.slice(-7), my = Math.max(1, ...H.map(r => Math.max(r.income, r.cost))), bw = 330 / 7;
+    const days = H.length ? `<svg class="dayc" viewBox="0 0 330 150"><line x1="0" y1="70" x2="330" y2="70" stroke="#5a5a66" stroke-width="1"/>
+        ${H.map((r, i) => { const cx = i * bw + bw / 2, hi = r.income / my * 56, hc = r.cost / my * 56, net = r.income - r.cost, last = i === H.length - 1;
+          return `<g ${tip(`${r.day}일차 · 승객 ${r.pax.toLocaleString()}명 · 수익 ₩${won(r.income)} · 지출 ₩${won(r.cost)} · 손익 ${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}`)}><rect x="${i * bw}" y="0" width="${bw}" height="150" fill="transparent"/>
+            <path d="M${cx - 9} 70v${-Math.max(0, hi - 4)}a4 4 0 0 1 4 -4h10a4 4 0 0 1 4 4v${Math.max(0, hi - 4)}z" fill="${GOOD}"/><path d="M${cx - 9} 72v${Math.max(0, hc - 4)}a4 4 0 0 0 4 4h10a4 4 0 0 0 4 -4v${-Math.max(0, hc - 4)}z" fill="${BAD}"/>
+            <text x="${cx}" y="146" text-anchor="middle" fill="${INK2}" font-size="10">${r.day}일</text>${last ? `<text x="${cx}" y="${Math.max(9, 62 - hi)}" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">${net >= 0 ? '+' : '−'}${won(Math.abs(net))}</text>` : ''}</g>`; }).join('')}</svg>
+        <div class="legend"><span>${dot(GOOD)}▲ 수익</span><span>${dot(BAD)}▼ 지출</span><span class="dim">막대를 탭하면 그날 내역</span></div>` : '<div class="dim">첫날 결산이 끝나면 일별 그래프가 표시됩니다.</div>';
+    const bullet = (k, spent, plan) => `<div class="hb" ${tip(`${CAT[k][0]} · 집행 ₩${won(spent)} / 예정 ₩${won(plan)}`)}><span class="hl">${dot(CAT[k][1])}${CAT[k][0]}</span><span class="ht"><i style="width:${plan ? Math.min(100, spent / plan * 100) : 0}%;background:${CAT[k][1]}"></i><u style="left:${dayF * 100}%"></u></span><span class="hv">${won(spent)}<small>/${won(plan)}</small></span></div>`;
+    return `<div class="card"><div class="row"><div><div class="dim">현재 자금</div><div class="big">${W_(sim.money)}</div></div><div style="text-align:right"><div class="dim">오늘 손익</div><b>${delta(inc - out)}</b></div></div>${days}</div>
+      <h2>오늘 들어온 돈과 나간 돈</h2><div class="card">
+        <div class="hb"><span class="hl">수익</span><span class="ht"><i style="width:${inc / mx * 100}%;background:${GOOD}"></i></span><span class="hv">${won(inc)}</span></div>
+        <div class="hb"><span class="hl">지출</span><span class="ht stack">${Object.entries(cost).filter(e => e[1] > 0).map(([k, v]) => `<i style="width:${v / mx * 100}%;background:${CAT[k][1]}" ${tip(`${CAT[k][0]} ₩${won(v)}`)}></i>`).join('')}</span><span class="hv">${won(out)}</span></div>
+        <div class="legend grid">${Object.entries(cost).filter(e => e[1] > 0).map(([k, v]) => `<span>${dot(CAT[k][1])}${CAT[k][0]} <b>${won(v)}</b></span>`).join('')}</div>
+        ${tiles([['요금 수입', W_(L.fare)], ['시 지원금', W_(L.subsidy)], ['매각 환급', W_(L.refund)]])}</div>
+      <h2>오늘 예산 집행 <span class="dim">· 세로선 = 지금 시각 (${Math.round(dayF * 100)}%)</span></h2><div class="card">
+        ${bullet('wage', L.wage, nb * sim.wage)}${bullet('fuel', L.fuel, nb * C.FUEL)}${bullet('maint', L.maint, nb * sim.maint)}${bullet('promo', L.promo, sim.promo)}
+        <div class="dim" style="margin-top:4px">막대 끝이 세로선을 넘으면 예정보다 많이 쓴 것입니다 (수리비 등).</div></div>
+      <h2>정비 예산 <span class="dim">· 버스 1대당 하루</span></h2><div class="card">${step('maint', W_(sim.maint), 10000)}
+        ${scale(C.MAINT_MIN, C.MAINT_MAX, sim.maint, { zones: [[C.MAINT_MIN, 25000, BAD, '이 구간은 버스가 고장납니다', '고장'], [25000, C.MAINT_MAX, '#4a4a55', '']], ticks: [[C.MAINT]], labels: [[C.MAINT_MIN, '1만'], [C.MAINT, '기준 3만'], [C.MAINT_MAX, '5만']] })}
+        <div class="fx"><div><small>고장 확률 (대당 하루)</small><b class="${sim.breakP ? 'neg' : ''}">${sim.breakP ? '! ' + Math.round(sim.breakP * 100) + '%' : '없음'}</b><span class="dim">고장 1회 수리비 ₩${won(C.REPAIR)}</span></div>
+          <div><small>승객이 기다려 주는 시간</small><b class="${sim.patienceF > 1 ? 'pos' : ''}">${pct(sim.patienceF)}</b>${scale(1, 1.2, sim.patienceF, { labels: [] })}</div></div></div>
+      <h2>홍보 예산 <span class="dim">· 하루, 버스 대수와 무관</span></h2><div class="card">${step('promo', W_(sim.promo), 100000)}
+        ${scale(0, C.PROMO_MAX, sim.promo, { labels: [[0, '0'], [C.PROMO_MAX, '40만']] })}
+        <div class="fx"><div><small>승객 수요</small><b class="${sim.promoF > 1 ? 'pos' : ''}">${pct(sim.promoF)}</b>${scale(1, 1 + C.PROMO_GAIN, sim.promoF, { labels: [[1, '+0%'], [1 + C.PROMO_GAIN, '최대 +15%']] })}</div></div>
+        <div class="dim" style="margin-top:4px">늘릴수록 효과가 줄어듭니다. 버스가 모자라면 늘어난 승객은 그냥 떠납니다.</div></div>`;
+  }
+
+  const g = sim.gov, now = sim.today + sim.lost ? sim.today / (sim.today + sim.lost) : null, RAMP = { D: '#1757ac', C: '#2370cd', B: '#338ced', A: '#84b9f3' };
+  const gz = C.GRADES.slice().reverse().map((r, i, a) => [r[0], i + 1 < a.length ? a[i + 1][0] : 1, RAMP[r[1]], `${r[1]}등급 · 수송률 ${Math.round(r[0] * 100)}% 이상 · ${r[2] > 0 ? `승객 1명당 +₩${r[2]}` : r[2] < 0 ? `과징금 ₩${won(-r[2])}` : '정산 없음'}`, r[1]]);
+  const req = sim.fareReq === null ? sim.fare : sim.fareReq, icon = { good: ['✓', GOOD], bad: ['!', BAD], info: ['i', '#5a5a66'] };
+  return `<div class="card hero"><div class="grade" style="background:${g.grade ? RAMP[g.grade] : '#15151c'};color:${g.grade === 'A' ? '#15151c' : '#fff'}">${g.grade || '–'}</div>
+      <div><div class="dim">어제 서울시 서비스 평가</div><div class="big">${g.grade ? Math.round(g.ratio * 100) + '%' : '평가 전'}<small>${g.grade ? ' 수송률' : ''}</small></div>
+      <div>${!g.grade ? '<span class="dim">하루 승객 50명 이상이면 자정에 평가</span>' : !g.subsidy ? '<span class="dim">– 정산 없음</span>' : g.subsidy > 0 ? `<span class="pos">▲ 지원금 ₩${won(g.subsidy)}</span>` : `<span class="neg">▼ 과징금 ₩${won(-g.subsidy)}</span>`}</div></div></div>
+    <h2>수송률과 등급 <span class="dim">· 탄 승객 ÷ 전체 승객</span></h2><div class="card">
+      ${scale(0, 1, now === null ? (g.grade ? g.ratio : 0) : now, { zones: gz, ghost: g.grade && now !== null ? g.ratio : undefined, labels: [[0, '0%'], [0.35, '35'], [0.55, '55'], [0.75, '75'], [1, '100%']] })}
+      <div class="legend"><span><i class="mk inl"></i> 오늘 지금까지 ${now === null ? '–' : Math.round(now * 100) + '%'}</span>${g.grade ? `<span><i class="mk ghost inl"></i> 어제 ${Math.round(g.ratio * 100)}%</span>` : ''}<span class="dim">구간을 탭하면 정산 기준</span></div>
+      ${tiles([['A · B등급', '+₩300 · 150/명'], ['C등급', '정산 없음'], ['D등급', '과징금 ' + won(15e4)]])}
+      <div class="row" style="margin-top:6px"><span class="dim">누적 지원금 − 과징금</span><b>${delta(g.total)}</b></div></div>
+    <h2>요금 조정 신청 <span class="dim">· 한 번에 ±₩${C.FARE_REQ_MAX}</span></h2><div class="card">${step('fare', '₩' + req.toLocaleString(), C.FARE_STEP)}
+      ${scale(C.FARE_MIN, C.FARE_MAX, req, { ghost: sim.fareReq === null ? undefined : sim.fare, ticks: [[C.FARE]], labels: [[C.FARE_MIN, '1,500'], [C.FARE, '기준 2,500'], [C.FARE_MAX, '4,000']] })}
+      <div class="legend"><span><i class="mk inl"></i> ${sim.fareReq === null ? '현재 인가 요금' : '신청 요금'}</span>${sim.fareReq === null ? '' : `<span><i class="mk ghost inl"></i> 현재 ₩${sim.fare.toLocaleString()}</span>`}</div>
+      <div class="fx"><div><small>상태</small><b>${sim.fareReq === null ? '– 신청 없음' : (sim.fareReq > sim.fare ? '▲ 인상' : '▼ 인하') + ' 신청 중'}</b><span class="dim">${sim.fareReq === null ? '' : '오늘 자정에 결정'}</span></div>
+        <div><small>${sim.fareReq === null ? '지금 요금의 승객 수요' : '승인되면 승객 수요'}</small><b>${sim.fareReq === null ? pct(sim.fareF) : pct(Math.pow(sim.fare / sim.fareReq, C.FARE_ELAST))}</b><span class="dim">${sim.fareReq === null ? '기준 요금 대비' : '지금 대비'}</span></div></div>
+      <div class="dim" style="margin-top:4px">인상은 그날 평가가 B등급 이상이어야 승인됩니다. 인하는 항상 승인됩니다.</div></div>
+    <h2>공문 · 민원</h2><div class="card tl">${g.notices.length ? g.notices.map(n => `<div><i style="background:${icon[n.kind][1]}">${icon[n.kind][0]}</i><span>${n.text}</span><small>${n.day}일</small></div>`).join('') : '<span class="dim">아직 받은 공문이 없습니다.</span>'}</div>`;
+}
+function openInfo(tab) {
+  infoTab = tab; $('info').style.display = tab ? 'flex' : 'none'; $('tip').style.display = 'none';
+  if (!tab) return;
+  for (const b of document.querySelectorAll('#infoH button[data-t]')) b.classList.toggle('on', b.dataset.t === tab);
+  $('infoB').innerHTML = infoHTML(tab); $('infoB').scrollTop = 0;
+}
+$('menu').onclick = () => openInfo('line');
+$('infoX').onclick = () => openInfo(null);
+for (const b of document.querySelectorAll('#infoH button[data-t]')) b.onclick = () => openInfo(b.dataset.t);
+function showTip(el, x, y) { const t = $('tip'); if (!el || !el.dataset.tip) { t.style.display = 'none'; return; }
+  t.textContent = el.dataset.tip; t.style.display = 'block';
+  const w = t.offsetWidth, h = t.offsetHeight; t.style.left = Math.max(6, Math.min(W - w - 6, x - w / 2)) + 'px'; t.style.top = Math.max(60, y - h - 14) + 'px'; }
+$('infoB').addEventListener('scroll', () => showTip(null));
+$('infoB').addEventListener('pointermove', e => { if (e.pointerType === 'mouse') showTip(e.target.closest('[data-tip]'), e.clientX, e.clientY); });
+$('infoB').onclick = e => { const a = e.target.dataset.act, d = +e.target.dataset.d;
+  showTip(a ? null : e.target.closest('[data-tip]'), e.clientX, e.clientY);
+  if (a) { if (a === 'wage') sim.setWage(sim.wage + d); else if (a === 'maint') sim.setMaint(sim.maint + d); else if (a === 'promo') sim.setPromo(sim.promo + d);
+    else sim.requestFare((sim.fareReq === null ? sim.fare : sim.fareReq) + d);
+    const y = $('infoB').scrollTop; $('infoB').innerHTML = infoHTML(infoTab); $('infoB').scrollTop = y; return; }
+  const i = e.target.dataset.line; if (i === undefined) return;
+  const l = sim.lines[+i]; openInfo(null); setMode(null); select({ type: 'line', line: l });
+  const m = l.path.pts[l.path.pts.length >> 1]; cam.x = m.x - W / cam.z / 2; cam.y = m.y - H / cam.z / 2; };
+
+function setMode(m) {
+  if (mode === 'line' && m !== 'line') { draft = []; draftPath = null; editing = null; }
+  if (m && sel && !(m === 'stop' && sel.type === 'new')) select(null);
+  if (m !== 'stop' && sel && sel.type === 'new') select(null);
+  mode = m;
+  for (const [id, k] of [['bStop', 'stop'], ['bLine', 'line'], ['bBus', 'bus']]) $(id).classList.toggle('on', mode === k);
+  $('bLineS').textContent = mode === 'line' ? (editing ? '탭하면 저장' : draft.length >= 2 ? '탭하면 완성' : '탭하면 취소') : '정류장 잇기';
+  $('hint').innerHTML = {
+    stop: '도로를 탭하면 그 자리의 수요를 미리 봅니다 (반경 300m)<br><b style="color:#ff9628">●주거</b> <b style="color:#3ca0ff">●업무</b> <b>■거점</b>',
+    line: editing ? `노선 수정: 끝 정류장을 탭하면 빼고, 다른 정류장을 탭하면 이어 붙입니다 (${draft.length}개) — <b>노선</b> 버튼으로 저장`
+      : draft.length ? `정류장 ${draft.length}개 선택 — 계속 탭하고 <b>노선</b> 버튼으로 완성` : '정류장을 순서대로 탭하세요',
+    bus: sim.lines.length ? '노선을 탭하면 버스 1대 구매·투입' : '먼저 노선을 만드세요',
+  }[mode] || (sim.stops.length ? '정류장이나 노선을 탭하면 정보·수정·삭제' : '<b>정류장</b> → <b>노선</b> → <b>버스</b> 순서로 시작하세요. 목표: 하루 승객 3,000명');
+}
+
+$('bStop').onclick = () => setMode(mode === 'stop' ? null : 'stop');
+$('bBus').onclick = () => setMode(mode === 'bus' ? null : 'bus');
+$('bLine').onclick = () => {
+  if (mode !== 'line') return setMode('line');
+  if (editing) { const err = draft.length >= 2 ? sim.setLineStops(editing, draft) : '정류장이 2개 이상 필요합니다 — 수정을 취소했습니다'; toast(err || '노선을 수정했습니다'); return setMode(null); }
+  if (draft.length >= 2) { const err = sim.addLine(draft); toast(err || `노선 완성! 이제 <b>버스</b>를 넣으세요`); if (!err) { draft = []; draftPath = null; return setMode('bus'); } }
+  setMode(null);
+};
+$('speed').onclick = () => { speed = speed === 1 ? 3 : 1; $('speed').textContent = speed + 'x'; };
+
+// ---------------------------------------------------------------- taps
+function stopAt(x, y, reach) { let best = null, bd = reach;
+  for (const s of sim.stops) { const d = Math.hypot(s.x - x, s.y - 7 / cam.z - y); if (d < bd) { bd = d; best = s; } }
+  return best; }
+function lineAt(x, y, reach) { let best = null, bd = reach;
+  for (const l of sim.lines) { const p = l.path.pts;
+    for (let i = 1; i < p.length; i++) { const ax = p[i - 1].x, ay = p[i - 1].y, dx = p[i].x - ax, dy = p[i].y - ay;
+      const f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      const d = Math.hypot(ax + dx * f - x, ay + dy * f - y); if (d < bd) { bd = d; best = l; } } }
+  return best; }
+function tap(sx, sy) {
+  const x = cam.x + sx / cam.z, y = cam.y + sy / cam.z, reach = 28 / cam.z;
+  if (mode === 'stop') {
+    const pv = sim.previewStop(x, y, 36 / cam.z);
+    if (!pv) { select(null); toast('도로 가까이를 탭하세요'); } else select({ type: 'new', pv });
+  } else if (mode === 'line') {
+    const best = stopAt(x, y, reach);
+    if (!best) return;
+    if (draft.includes(best.id)) { if (draft[draft.length - 1] === best.id) draft.pop(); else return toast('이미 넣은 정류장입니다'); }
+    else draft.push(best.id);
+    draftPath = draft.length >= 2 ? sim.buildPath(draft) : null;
+    if (draft.length >= 2 && !draftPath) { draft.pop(); draftPath = draft.length >= 2 ? sim.buildPath(draft) : null; toast('도로로 연결할 수 없습니다'); }
+    setMode('line');
+  } else if (mode === 'bus') {
+    const best = lineAt(x, y, reach);
+    if (!best) return toast('노선 위를 탭하세요');
+    const err = sim.addBus(best);
+    toast(err || `버스 투입 (이 노선 ${best.buses}대)`);
+  } else {
+    const s = stopAt(x, y, reach), l = s ? null : lineAt(x, y, reach * 0.7);
+    select(s ? { type: 'stop', stop: s } : l ? { type: 'line', line: l } : null);
+  }
+}
+
+// ---------------------------------------------------------------- pointer input: drag = pan, pinch = zoom, short press = tap
+const ptrs = new Map(); let gesture = null;
+const zoomAt = (sx, sy, z) => { z = Math.max(0.12, Math.min(4, z)); const wx = cam.x + sx / cam.z, wy = cam.y + sy / cam.z; cam.z = z; cam.x = wx - sx / z; cam.y = wy - sy / z; };
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) gesture = { x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false };
+  else { const [a, b] = [...ptrs.values()]; gesture = { pinch: Math.hypot(a.x - b.x, a.y - b.y), z: cam.z, moved: true }; } });
+cv.addEventListener('pointermove', e => { const p = ptrs.get(e.pointerId);
+  if (!p && mode === 'stop' && e.pointerType === 'mouse') { const pv = sim.previewStop(cam.x + e.clientX / cam.z, cam.y + e.clientY / cam.z, 36 / cam.z); if (pv) select({ type: 'new', pv }); }
+  if (!p || !gesture) return;
+  if (ptrs.size === 1) {
+    if (!gesture.moved && Math.hypot(e.clientX - gesture.x0, e.clientY - gesture.y0) > 9) gesture.moved = true;
+    if (gesture.moved && !gesture.pinch) { cam.x -= (e.clientX - p.x) / cam.z; cam.y -= (e.clientY - p.y) / cam.z; }
+    p.x = e.clientX; p.y = e.clientY;
+  } else if (ptrs.size === 2) {
+    p.x = e.clientX; p.y = e.clientY;
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (gesture.pinch) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, gesture.z * d / gesture.pinch);
+  } });
+const up = e => { if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId);
+  if (ptrs.size === 0 && gesture && !gesture.moved && e.type === 'pointerup' && performance.now() - gesture.t0 < 600) tap(e.clientX, e.clientY);
+  if (ptrs.size === 0) gesture = null;
+  else { const p = [...ptrs.values()][0]; gesture = { x0: p.x, y0: p.y, t0: 0, moved: true }; } };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, cam.z * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+
+// ---------------------------------------------------------------- main loop
+function frame(t) {
+  const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t;
+  if (!window.PAUSED && !infoTab) sim.update(dt * speed);
+  const iw = proj.image[0], ih = proj.image[1];
+  cam.x = Math.max(-W / cam.z * 0.5, Math.min(iw - W / cam.z * 0.5, cam.x));
+  cam.y = Math.max(-H / cam.z * 0.5, Math.min(ih - H / cam.z * 0.5, cam.y));
+  draw(); hud();
+  if (t - uiT > 300) { uiT = t; chips(); panelInfo(); if (sel && ((sel.line && !sim.lines.includes(sel.line)) || (sel.stop && !sim.stops.includes(sel.stop)))) select(null); }
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

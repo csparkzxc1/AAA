@@ -1,0 +1,503 @@
+// Bus-line prototype: all game rules, no DOM. Used by index.html and by tools/balance.js (node).
+(function (root) {
+  'use strict';
+
+  const C = {
+    DAY_SEC: 120,          // one game day (05:00-24:00) in real seconds at 1x
+    DAY_START_H: 5, DAY_END_H: 24,
+    BUS_SPEED: 110,        // metres per real second at 1x
+    BUS_CAP: 40,
+    DWELL: 0.5,            // seconds a bus stands at a stop
+    RADIUS: 300,           // stop catchment in metres
+    PATIENCE: 28,          // seconds a passenger waits before giving up
+    FARE: 2500,
+    STOP_COST: 100000,
+    BUS_COST: 600000,
+    BUS_RUN: 240000,       // per bus per day = WAGE + FUEL + MAINT
+    WAGE: 140000, FUEL: 70000, MAINT: 30000,   // driver's daily wage, fuel and upkeep of one bus
+    // city service review at each day's close: share of riders actually carried -> grade and subsidy (or fine)
+    GRADES: [[0.75, 'A', 300], [0.55, 'B', 150], [0.35, 'C', 0], [0, 'D', -150000]],   // A/B: won per rider carried, D: flat fine
+    // levers the player can move (defaults reproduce the base game exactly)
+    WAGE_MIN: 100000, WAGE_MAX: 200000, STRIKE_WAGE: 110000, STRIKE_UNTIL_H: 10,
+    WAGE_SPEED: [[100000, 0.82], [120000, 0.93], [140000, 1], [170000, 1.06], [200000, 1.10]],   // driver pay -> bus speed
+    MAINT_MIN: 10000, MAINT_MAX: 50000,
+    MAINT_BREAK: [[10000, 0.30], [20000, 0.12], [30000, 0]],        // upkeep -> chance a bus breaks down each day
+    MAINT_PATIENCE: [[30000, 1], [50000, 1.2]],                      // well-kept buses: riders wait longer
+    BREAK_SEC: 45, REPAIR: 200000,                                  // a broken-down bus stands this long and costs this much
+    PROMO_MAX: 400000, PROMO_GAIN: 0.15, PROMO_HALF: 200000,         // advertising -> more riders (diminishing)
+    FARE_MIN: 1500, FARE_MAX: 4000, FARE_STEP: 100, FARE_REQ_MAX: 300, FARE_ELAST: 1.3,
+    SURNAMES: '김이박최정강조윤장임한오서신권황안송류홍', GIVEN: ['민수', '영호', '성진', '지훈', '현우', '동현', '상철', '경수', '미영', '은정', '수진', '정희', '재석', '태호', '병철', '순자', '영숙', '준호', '승민', '기현'],
+    START_MONEY: 3000000,
+    REFUND: 0.5,           // share of the price returned when a stop or bus is removed
+    GOAL: 3000,            // passengers in one day
+    MINOR_ROAD_PENALTY: 1.6, // routing prefers main roads
+    KC: 0.045, O0: 400,    // commute: riders per residential weight per peak-second; office saturation
+    KH: 0.011, T0: 500,    // hub trips per hub weight per second; destination saturation
+    COLORS: ['#ff3b30', '#ffcc00', '#34c759', '#00c7ff', '#ff7ad9', '#ff9500', '#b388ff', '#ffffff'],
+  };
+
+  class Heap {
+    constructor() { this.a = []; }
+    push(k, v) { const a = this.a; a.push([k, v]); let i = a.length - 1;
+      while (i > 0) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
+    pop() { const a = this.a, top = a[0], last = a.pop();
+      if (a.length) { a[0] = last; let i = 0;
+        for (;;) { let l = 2 * i + 1, r = l + 1, m = i;
+          if (l < a.length && a[l][0] < a[m][0]) m = l;
+          if (r < a.length && a[r][0] < a[m][0]) m = r;
+          if (m === i) break; [a[m], a[i]] = [a[i], a[m]]; i = m; } }
+      return top; }
+    get size() { return this.a.length; }
+  }
+
+  const tri = (h, a, p, b) => h <= a || h >= b ? 0 : h < p ? (h - a) / (p - a) : (b - h) / (b - p);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  class Sim {
+    constructor(roads, demand, proj) {
+      this.C = C; this.proj = proj;
+      const [mx, my] = proj.m_per_flat_px;
+      this.mx = mx; this.my = my;
+      // ---- road graph
+      this.nodes = roads.nodes.map(n => ({ fx: n[0], fy: n[1], x: n[2], y: n[3], adj: [] }));
+      this.edges = roads.edges.map((e, i) => {
+        const A = this.nodes[e[0]], B = this.nodes[e[1]], q = e[5];
+        const fx = [A.fx], fy = [A.fy], x = [A.x], y = [A.y];
+        for (let k = 0; k < q.length; k += 4) { fx.push(q[k]); fy.push(q[k + 1]); x.push(q[k + 2]); y.push(q[k + 3]); }
+        fx.push(B.fx); fy.push(B.fy); x.push(B.x); y.push(B.y);
+        const cm = [0];
+        for (let k = 1; k < fx.length; k++) cm.push(cm[k - 1] + Math.hypot((fx[k] - fx[k - 1]) * mx, (fy[k] - fy[k - 1]) * my));
+        const s = e[2] / (cm[cm.length - 1] || 1);              // rescale to the true length
+        for (let k = 0; k < cm.length; k++) cm[k] *= s;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (let k = 0; k < x.length; k++) { x0 = Math.min(x0, x[k]); x1 = Math.max(x1, x[k]); y0 = Math.min(y0, y[k]); y1 = Math.max(y1, y[k]); }
+        const ed = { i, a: e[0], b: e[1], len: e[2], major: e[3], tun: e[4], fx, fy, x, y, cm, x0, y0, x1, y1,
+                     cost: e[2] * (e[3] ? 1 : C.MINOR_ROAD_PENALTY) };
+        A.adj.push(ed); B.adj.push(ed);
+        return ed;
+      });
+      // ---- demand
+      this.demand = demand.points.map(p => ({ t: p.t, w: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
+      this.reset();
+    }
+
+    reset() {
+      this.stops = []; this.lines = []; this.buses = [];
+      this.money = C.START_MONEY; this.t = 0; this.day = 1; this.today = 0; this.lost = 0;
+      this.dayIncome = 0; this.dayCost = 0; this.history = []; this.state = 'play'; this.best = 0;
+      this.events = []; this.led = this.newLedger(); this.gov = { grade: null, ratio: 0, subsidy: 0, total: 0, notices: [] }; this.hires = 0;
+      this.wage = C.WAGE; this.maint = C.MAINT; this.promo = 0; this.fare = C.FARE; this.fareReq = null; this.strike = false; this.rs = 12345;
+      this.tune();
+      this.nextStop = 0; this.nextLine = 0; this.byId = new Map();
+      for (const d of this.demand) d.stop = null;
+      this.pairs = [];
+    }
+
+    // ---- shared projection (same numbers the renderer exported)
+    project(lon, lat) {
+      const p = this.proj, L = p.ll2flat, dl = lon - L.lon_c, dp = lat - L.lat_c;
+      const f = c => c[0] + c[1] * dl + c[2] * dp + c[3] * dl * dl + c[4] * dl * dp + c[5] * dp * dp;
+      const fx = f(L.cx), fy = f(L.cy), h = p.height;
+      const u = clamp(fx / h.step, 0, h.cols - 1.001), v = clamp(fy / h.step, 0, h.rows - 1.001);
+      const i = u | 0, j = v | 0, a = u - i, b = v - j, g = (jj, ii) => h.data[jj * h.cols + ii];
+      const z = g(j, i) * (1 - a) * (1 - b) + g(j, i + 1) * a * (1 - b) + g(j + 1, i) * (1 - a) * b + g(j + 1, i + 1) * a * b;
+      return { fx, fy, x: fx - p.crop[0], y: fy + p.top - z - p.crop[1] };
+    }
+
+    newLedger() { return { fare: 0, subsidy: 0, refund: 0, wage: 0, fuel: 0, maint: 0, promo: 0, bus: 0, stop: 0, fine: 0 }; }
+    rand() { return (this.rs = (this.rs * 1664525 + 1013904223) >>> 0) / 4294967296; }
+
+    // ---- management levers
+    /** recompute what the levers do: bus speed, patience, breakdown chance, demand */
+    tune() {
+      const lerp = (T, v) => { if (v <= T[0][0]) return T[0][1]; for (let i = 1; i < T.length; i++) if (v <= T[i][0]) return T[i - 1][1] + (T[i][1] - T[i - 1][1]) * (v - T[i - 1][0]) / (T[i][0] - T[i - 1][0]); return T[T.length - 1][1]; };
+      this.speedF = lerp(C.WAGE_SPEED, this.wage);
+      this.breakP = lerp(C.MAINT_BREAK, this.maint);
+      this.patienceF = lerp(C.MAINT_PATIENCE, this.maint);
+      this.promoF = 1 + C.PROMO_GAIN * (1 - Math.pow(0.5, this.promo / C.PROMO_HALF));
+      this.fareF = Math.pow(C.FARE / this.fare, C.FARE_ELAST);
+      this.demandF = this.promoF * this.fareF;
+      if (this.wage > C.STRIKE_WAGE && this.strike) { this.strike = false; this.notice('임금 인상으로 파업이 끝났습니다', 'good'); }
+    }
+    runCost() { return this.wage + C.FUEL + this.maint; }           // one bus, one day
+    setWage(v) { this.wage = clamp(Math.round(v / 1e4) * 1e4, C.WAGE_MIN, C.WAGE_MAX); this.tune(); }
+    setMaint(v) { this.maint = clamp(Math.round(v / 1e4) * 1e4, C.MAINT_MIN, C.MAINT_MAX); this.tune(); }
+    setPromo(v) { this.promo = clamp(Math.round(v / 1e5) * 1e5, 0, C.PROMO_MAX); this.tune(); }
+    /** ask the city for a new fare; decided at the day's close (a rise needs grade A or B) */
+    requestFare(v) {
+      v = clamp(Math.round(v / C.FARE_STEP) * C.FARE_STEP, Math.max(C.FARE_MIN, this.fare - C.FARE_REQ_MAX), Math.min(C.FARE_MAX, this.fare + C.FARE_REQ_MAX));
+      this.fareReq = v === this.fare ? null : v;
+    }
+    notice(text, kind) { this.gov.notices.unshift({ day: this.day, text, kind: kind || 'info' }); this.gov.notices.length = Math.min(this.gov.notices.length, 20); }
+    refund(v) { this.money += v; this.led.refund += v; this.dayIncome += v; }
+
+    stopOf(id) { return this.byId.get(id); }
+
+    get hour() { return C.DAY_START_H + (this.t % C.DAY_SEC) / C.DAY_SEC * (C.DAY_END_H - C.DAY_START_H); }
+
+    // ---- roads
+    pointOnEdge(e, m) {
+      const cm = e.cm; let k = 1;
+      while (k < cm.length - 1 && cm[k] < m) k++;
+      const f = clamp((m - cm[k - 1]) / ((cm[k] - cm[k - 1]) || 1), 0, 1);
+      return { x: e.x[k - 1] + (e.x[k] - e.x[k - 1]) * f, y: e.y[k - 1] + (e.y[k] - e.y[k - 1]) * f,
+               fx: e.fx[k - 1] + (e.fx[k] - e.fx[k - 1]) * f, fy: e.fy[k - 1] + (e.fy[k] - e.fy[k - 1]) * f };
+    }
+
+    /** nearest point on a (non-tunnel) road to a screen position */
+    snap(x, y, maxDist) {
+      let best = null, bd = maxDist * maxDist;
+      for (const e of this.edges) {
+        if (e.tun || x < e.x0 - maxDist || x > e.x1 + maxDist || y < e.y0 - maxDist || y > e.y1 + maxDist) continue;
+        for (let k = 1; k < e.x.length; k++) {
+          const ax = e.x[k - 1], ay = e.y[k - 1], dx = e.x[k] - ax, dy = e.y[k] - ay, l2 = dx * dx + dy * dy || 1;
+          const f = clamp(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1);
+          const d = (ax + dx * f - x) ** 2 + (ay + dy * f - y) ** 2;
+          if (d < bd) { bd = d; best = { e, m: e.cm[k - 1] + (e.cm[k] - e.cm[k - 1]) * f }; }
+        }
+      }
+      if (!best) return null;
+      best.m = clamp(best.m, 1, best.e.len - 1);
+      return Object.assign(best, this.pointOnEdge(best.e, best.m), { dist: Math.sqrt(bd) });
+    }
+
+    /** piece of an edge from m0 to m1 (either direction) as [{x,y,d,tun}] with d = metres from the piece start */
+    slice(e, m0, m1) {
+      const out = [], rev = m1 < m0, lo = Math.min(m0, m1), hi = Math.max(m0, m1);
+      const P = m => { const p = this.pointOnEdge(e, m); return { x: p.x, y: p.y, fy: p.fy, m }; };
+      out.push(P(lo));
+      for (let k = 1; k < e.cm.length - 1; k++) if (e.cm[k] > lo + 0.01 && e.cm[k] < hi - 0.01) out.push({ x: e.x[k], y: e.y[k], fy: e.fy[k], m: e.cm[k] });
+      out.push(P(hi));
+      if (rev) out.reverse();
+      return out.map(p => ({ x: p.x, y: p.y, fy: p.fy, d: Math.abs(p.m - m0), tun: e.tun }));
+    }
+
+    /** shortest road path between two stops -> {pts:[{x,y,d,tun}], len} or null */
+    route(A, B) {
+      const k = e => e.major ? 1 : C.MINOR_ROAD_PENALTY;
+      let best = Infinity, plan = null;
+      if (A.e === B.e) { best = Math.abs(A.m - B.m) * k(A.e); plan = { same: true }; }
+      const dist = new Float64Array(this.nodes.length).fill(Infinity), prev = new Array(this.nodes.length).fill(null);
+      const h = new Heap();
+      const seed = (n, c) => { if (c < dist[n]) { dist[n] = c; prev[n] = null; h.push(c, n); } };
+      seed(A.e.a, A.m * k(A.e)); seed(A.e.b, (A.e.len - A.m) * k(A.e));
+      const done = new Uint8Array(this.nodes.length);
+      let need = 2;
+      while (h.size && need) {
+        const [c, n] = h.pop();
+        if (done[n]) continue;
+        done[n] = 1;
+        if (n === B.e.a || n === B.e.b) need--;
+        for (const e of this.nodes[n].adj) {
+          const o = e.a === n ? e.b : e.a, nc = c + e.cost;
+          if (nc < dist[o]) { dist[o] = nc; prev[o] = { e, from: n }; h.push(nc, o); }
+        }
+      }
+      for (const [n, tail] of [[B.e.a, B.m], [B.e.b, B.e.len - B.m]]) {
+        const c = dist[n] + tail * k(B.e);
+        if (c < best) { best = c; plan = { end: n }; }
+      }
+      if (!plan) return null;
+      let pieces = [];
+      if (plan.same) pieces.push(this.slice(A.e, A.m, B.m));
+      else {
+        const chain = [];
+        let n = plan.end;
+        while (prev[n]) { chain.push(prev[n]); n = prev[n].from; }
+        chain.reverse();
+        pieces.push(this.slice(A.e, A.m, n === A.e.a ? 0 : A.e.len));
+        for (const s of chain) pieces.push(s.from === s.e.a ? this.slice(s.e, 0, s.e.len) : this.slice(s.e, s.e.len, 0));
+        pieces.push(this.slice(B.e, plan.end === B.e.a ? 0 : B.e.len, B.m));
+      }
+      const pts = []; let off = 0;
+      for (const pc of pieces) {
+        for (let i = pts.length ? 1 : 0; i < pc.length; i++) pts.push({ x: pc[i].x, y: pc[i].y, fy: pc[i].fy, d: off + pc[i].d, tun: pc[i].tun });
+        off += pc[pc.length - 1].d;
+      }
+      return { pts, len: off };
+    }
+
+    // ---- player actions (return an error string or null)
+    addStop(x, y, maxDist) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      const s = this.snap(x, y, maxDist);
+      if (!s) return '도로 가까이를 탭하세요';
+      for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) return '다른 정류장과 너무 가깝습니다';
+      if (this.money < C.STOP_COST) return '자금이 부족합니다';
+      this.money -= C.STOP_COST; this.dayCost += C.STOP_COST; this.led.stop += C.STOP_COST;
+      const st = { id: this.nextStop++, e: s.e, m: s.m, x: s.x, y: s.y, fx: s.fx, fy: s.fy, wait: new Map(), waiting: 0, lostDay: 0, lines: [], R: 0, O: 0, H: 0, names: [] };
+      this.stops.push(st); this.byId.set(st.id, st);
+      this.assignDemand();
+      return null;
+    }
+
+    /** what a stop tapped at (x, y) would catch: {x,y,fx,fy,R,O,H,names,score,err} or null off-road.
+     *  Counts only demand this stop would win (nearer than any existing stop). */
+    previewStop(x, y, maxDist) {
+      const s = this.snap(x, y, maxDist);
+      if (!s) return null;
+      const pv = { x: s.x, y: s.y, fx: s.fx, fy: s.fy, R: 0, O: 0, H: 0, names: [], err: null };
+      for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) pv.err = '다른 정류장과 너무 가깝습니다';
+      const R2 = C.RADIUS * C.RADIUS;
+      for (const d of this.demand) {
+        const q = ((s.fx - d.fx) * this.mx) ** 2 + ((s.fy - d.fy) * this.my) ** 2;
+        if (q >= R2) continue;
+        if (d.stop && ((d.stop.fx - d.fx) * this.mx) ** 2 + ((d.stop.fy - d.fy) * this.my) ** 2 <= q) continue;
+        if (d.t === 'r') pv.R += d.w; else if (d.t === 'o') pv.O += d.w; else { pv.H += d.w; pv.names.push(d.name); }
+      }
+      pv.score = pv.R + pv.O + 4 * pv.H;
+      return pv;
+    }
+
+    removeStop(st) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      for (const l of st.lines.slice()) {
+        const ids = l.stops.filter(id => id !== st.id);
+        if (ids.length < 2 || this.setLineStops(l, ids)) this.removeLine(l);
+      }
+      this.stops.splice(this.stops.indexOf(st), 1); this.byId.delete(st.id);
+      this.refund(C.STOP_COST * C.REFUND);
+      this.assignDemand();
+      return null;
+    }
+
+    /** path through the given stop ids, or null if two of them are not connected */
+    buildPath(ids) {
+      const pts = [], stopD = [0]; let off = 0;
+      for (let i = 1; i < ids.length; i++) {
+        const r = this.route(this.stopOf(ids[i - 1]), this.stopOf(ids[i]));
+        if (!r) return null;
+        for (let k = pts.length ? 1 : 0; k < r.pts.length; k++) pts.push({ x: r.pts[k].x, y: r.pts[k].y, fy: r.pts[k].fy, d: off + r.pts[k].d, tun: r.pts[k].tun });
+        off += r.len; stopD.push(off);
+      }
+      return { pts, stopD, len: off };
+    }
+
+    addLine(ids) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      if (ids.length < 2) return '정류장을 2개 이상 고르세요';
+      const path = this.buildPath(ids);
+      if (!path) return '도로로 연결할 수 없습니다';
+      const id = this.nextLine++;
+      const color = C.COLORS.find(c => !this.lines.some(l => l.color === c)) || C.COLORS[id % C.COLORS.length];
+      const line = { id, color, stops: ids.slice(), path, buses: 0, pax: 0, income: 0, cost: 0, last: null };
+      this.lines.push(line); line.no = id + 1;
+      this.notice(`${line.no}번 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km)`);
+      for (const id of ids) this.stopOf(id).lines.push(line);
+      this.rebuildPairs();
+      return null;
+    }
+
+    /** change the stops of an existing line; its buses restart empty from the terminals */
+    setLineStops(line, ids) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      if (ids.length < 2) return '정류장을 2개 이상 고르세요';
+      const path = this.buildPath(ids);
+      if (!path) return '도로로 연결할 수 없습니다';
+      for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
+      line.stops = ids.slice(); line.path = path;
+      for (const id of ids) this.stopOf(id).lines.push(line);
+      let k = 0;
+      for (const b of this.buses) if (b.line === line) {
+        const atEnd = k++ % 2 === 1;
+        b.idx = atEnd ? ids.length - 1 : 0; b.dir = atEnd ? -1 : 1; b.d = atEnd ? path.len : 0; b.dwell = C.DWELL; b.pax.clear(); b.load = 0;
+      }
+      this.rebuildPairs();
+      return null;
+    }
+
+    removeLine(line) {
+      for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
+      this.refund(line.buses * C.BUS_COST * C.REFUND);
+      this.buses = this.buses.filter(b => b.line !== line);
+      this.lines.splice(this.lines.indexOf(line), 1);
+      this.rebuildPairs();
+      return null;
+    }
+
+    /** sell one bus of the line */
+    removeBus(line) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      let i = this.buses.length - 1;
+      while (i >= 0 && this.buses[i].line !== line) i--;
+      if (i < 0) return '이 노선에 버스가 없습니다';
+      this.buses.splice(i, 1); line.buses--;
+      this.refund(C.BUS_COST * C.REFUND);
+      return null;
+    }
+
+    addBus(line) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      if (this.money < C.BUS_COST) return '자금이 부족합니다';
+      this.money -= C.BUS_COST; this.dayCost += C.BUS_COST; this.led.bus += C.BUS_COST;
+      // spread new buses over the terminals / directions
+      const atEnd = line.buses % 2 === 1, n = line.stops.length;
+      this.buses.push({ line, idx: atEnd ? n - 1 : 0, dir: atEnd ? -1 : 1, d: atEnd ? line.path.len : 0, dwell: C.DWELL, pax: new Map(), load: 0, x: 0, y: 0, tun: 0, face: 1, no: ++this.hires,
+        driver: { name: C.SURNAMES[(this.hires * 7 + 3) % C.SURNAMES.length] + C.GIVEN[(this.hires * 11 + 5) % C.GIVEN.length], hired: this.day, pax: 0, today: 0 } });
+      line.buses++;
+      return null;
+    }
+
+    // ---- demand model
+    assignDemand() {
+      const R2 = C.RADIUS * C.RADIUS;
+      for (const s of this.stops) { s.R = s.O = s.H = 0; s.names = []; }
+      for (const d of this.demand) {
+        let best = null, bd = R2;
+        for (const s of this.stops) {
+          const q = ((s.fx - d.fx) * this.mx) ** 2 + ((s.fy - d.fy) * this.my) ** 2;
+          if (q < bd) { bd = q; best = s; }
+        }
+        d.stop = best;
+        if (best) { if (d.t === 'r') best.R += d.w; else if (d.t === 'o') best.O += d.w; else { best.H += d.w; best.names.push(d.name); } }
+      }
+      this.rebuildPairs();
+    }
+
+    /** every ordered pair of stops that share a line, with its hour-independent rate factors */
+    rebuildPairs() {
+      const old = new Map(this.pairs.map(p => [p.a.id + '>' + p.b.id, p.acc]));
+      this.pairs = [];
+      for (const a of this.stops) {
+        const reach = new Set();
+        for (const l of a.lines) for (const id of l.stops) if (id !== a.id) reach.add(this.stopOf(id));
+        for (const [dest, q] of a.wait) if (!this.byId.has(dest) || !reach.has(this.stopOf(dest))) {   // nobody can take them any more
+          for (const g of q) a.waiting -= g.n;
+          a.wait.delete(dest);
+        }
+        a.reach = [...reach];
+        a.Oreach = a.reach.reduce((s, b) => s + b.O, 0);
+        a.Treach = a.reach.reduce((s, b) => s + b.O + b.R + 0.5 * b.H, 0);
+      }
+      for (const a of this.stops) for (const b of a.reach) {
+        const T = s => s.O + s.R + 0.5 * s.H;
+        this.pairs.push({
+          a, b, acc: old.get(a.id + '>' + b.id) || 0,
+          am: C.KC * a.R * b.O / (a.Oreach + C.O0),                 // residents of a going to work at b
+          pm: C.KC * b.R * a.O / (b.Oreach + C.O0),                 // ... and coming home from a to b
+          hub: C.KH * (a.H * T(b) / (a.Treach + C.T0) + b.H * T(a) / (b.Treach + C.T0)),
+        });
+      }
+    }
+
+    // ---- simulation
+    update(dt) {
+      while (dt > 0 && this.state === 'play') { const s = Math.min(dt, 0.1); this.step(s); dt -= s; }
+    }
+
+    step(dt) {
+      const h = this.hour;
+      const fm = tri(h, 6, 8, 10), fe = tri(h, 17, 19, 21);
+      const fd = clamp(Math.min((h - 6) / 2, (23.5 - h) / 2.5), 0, 1);
+      // passengers appear
+      for (const p of this.pairs) {
+        p.acc += (p.am * fm + p.pm * fe + p.hub * fd) * dt * this.demandF;
+        if (p.acc >= 1) {
+          const n = Math.floor(p.acc); p.acc -= n;
+          let q = p.a.wait.get(p.b.id);
+          if (!q) p.a.wait.set(p.b.id, q = []);
+          const last = q[q.length - 1];
+          if (last && this.t - last.t < 1) last.n += n; else q.push({ n, t: this.t });
+          p.a.waiting += n;
+        }
+      }
+      // ... and give up
+      for (const s of this.stops) if (s.waiting) for (const q of s.wait.values())
+        while (q.length && this.t - q[0].t > C.PATIENCE * this.patienceF) {
+          s.waiting -= q[0].n; this.lost += q[0].n; s.lostDay += q[0].n;
+          if (s.gone && this.t - s.gone.t < 1.5) s.gone.n += q[0].n; else s.gone = { n: q[0].n, t: this.t };
+          q.shift();
+        }
+      // buses
+      for (const b of this.buses) {
+        const L = b.line, P = L.path;
+        if ((this.strike && h < C.STRIKE_UNTIL_H) || (b.down !== undefined && this.t >= b.down && this.t < b.down + C.BREAK_SEC)) b.halt = true;
+        else if (b.dwell > 0) { b.halt = false; b.dwell -= dt; }
+        else {
+          b.halt = false;
+          const target = P.stopD[b.idx + b.dir];
+          b.d += b.dir * C.BUS_SPEED * this.speedF * dt;
+          if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; this.arrive(b); }
+        }
+        this.place(b);
+      }
+      // money and clock
+      const one = this.runCost() / C.DAY_SEC * dt, ad = this.promo / C.DAY_SEC * dt, run = this.buses.length * one + ad;
+      for (const b of this.buses) b.line.cost += one;
+      { const k = this.buses.length / C.DAY_SEC * dt; this.led.wage += this.wage * k; this.led.fuel += C.FUEL * k; this.led.maint += this.maint * k; this.led.promo += ad; }
+      this.money -= run; this.dayCost += run;
+      this.t += dt;
+      if (this.today > this.best) this.best = this.today;
+      if (this.today >= C.GOAL) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
+      if (this.money < 0) { this.state = 'lose'; this.events.push({ type: 'lose' }); return; }
+      if (this.t >= this.day * C.DAY_SEC) {
+        // city review of the day: grade, subsidy or fine, complaints
+        const g = this.gov, tot = this.today + this.lost;
+        if (tot >= 50) {
+          g.ratio = this.today / tot;
+          const [, grade, rate] = C.GRADES.find(r => g.ratio >= r[0]), amt = rate > 0 ? Math.round(rate * this.today / 1e4) * 1e4 : rate;
+          g.grade = grade; g.subsidy = amt; g.total += amt;
+          this.money += amt;
+          if (amt > 0) { this.led.subsidy += amt; this.dayIncome += amt; } else if (amt < 0) { this.led.fine -= amt; this.dayCost -= amt; }
+          this.notice(`${this.day}일차 서비스 평가 ${grade}등급 (수송률 ${Math.round(g.ratio * 100)}%) — ` + (amt > 0 ? `재정지원금 ₩${amt / 1e4}만 지급` : amt < 0 ? `과징금 ₩${-amt / 1e4}만 부과` : '지원금 없음'), amt > 0 ? 'good' : amt < 0 ? 'bad' : 'info');
+          let worst = null;
+          for (const st of this.stops) if (st.lostDay >= 40 && (!worst || st.lostDay > worst.lostDay)) worst = st;
+          if (worst) this.notice(`민원 접수: ${worst.names[0] ? worst.names[0] + ' 인근' : '한'} 정류장에서 ${worst.lostDay}명이 버스를 타지 못했습니다`, 'bad');
+        } else { g.grade = null; g.subsidy = 0; }
+        if (this.fareReq !== null) {                                  // the city answers the fare request
+          const up = this.fareReq > this.fare, ok = !up || g.grade === 'A' || g.grade === 'B';
+          if (ok) { this.notice(`요금 ${up ? '인상' : '인하'} 승인: ₩${this.fare.toLocaleString()} → ₩${this.fareReq.toLocaleString()}`, 'good'); this.fare = this.fareReq; }
+          else this.notice(`요금 인상 반려: 서비스 평가 ${g.grade || '없음'} (B등급 이상 필요)`, 'bad');
+          this.fareReq = null;
+        }
+        this.strike = this.wage <= C.STRIKE_WAGE && this.buses.length > 0;
+        if (this.strike) this.notice(`기사 파업: 임금 ₩${this.wage / 1e4}만에 반발해 오전 ${C.STRIKE_UNTIL_H}시까지 운행 중단`, 'bad');
+        this.tune();
+        let broke = 0;
+        for (const b of this.buses) { if (this.rand() < this.breakP) { b.down = this.t + dt + (0.1 + 0.5 * this.rand()) * C.DAY_SEC; broke++; } else b.down = undefined; }
+        if (broke) { const r = broke * C.REPAIR; this.money -= r;
+          this.notice(`정비 부족으로 버스 ${broke}대 고장 — 수리비 ₩${r / 1e4}만, 오늘 운행 중 멈춥니다`, 'bad'); this.repairDue = r; }
+        for (const st of this.stops) { st.lostPrev = st.lostDay; st.lostDay = 0; }
+        for (const b of this.buses) b.driver.today = 0;
+        const rec = { day: this.day, pax: this.today, income: this.dayIncome, cost: this.dayCost, lost: this.lost, led: this.led, grade: g.grade, subsidy: g.subsidy, buses: this.buses.length };
+        this.led = this.newLedger();
+        if (this.repairDue) { this.led.maint += this.repairDue; this.pendingCost = this.repairDue; this.repairDue = 0; }
+        this.history.push(rec); this.events.push({ type: 'day', rec });
+        for (const l of this.lines) { l.last = { pax: l.pax, net: l.income - l.cost }; l.pax = l.income = l.cost = 0; }
+        this.day++; this.today = 0; this.dayIncome = 0; this.dayCost = this.pendingCost || 0; this.pendingCost = 0; this.lost = 0;
+      }
+    }
+
+    arrive(b) {
+      const L = b.line, n = L.stops.length, here = this.stopOf(L.stops[b.idx]);
+      const off = b.pax.get(here.id);
+      if (off) { b.load -= off; b.pax.delete(here.id); }
+      if (b.idx === 0) b.dir = 1; else if (b.idx === n - 1) b.dir = -1;
+      // board everybody whose destination lies ahead on this line
+      for (let i = b.idx + b.dir; i >= 0 && i < n && b.load < C.BUS_CAP; i += b.dir) {
+        const dest = L.stops[i], q = here.wait.get(dest);
+        while (q && q.length && b.load < C.BUS_CAP) {
+          const take = Math.min(q[0].n, C.BUS_CAP - b.load);
+          q[0].n -= take; if (!q[0].n) q.shift();
+          here.waiting -= take; b.load += take; b.pax.set(dest, (b.pax.get(dest) || 0) + take);
+          const f = take * this.fare; this.today += take; this.money += f; this.dayIncome += f; L.pax += take; L.income += f; this.led.fare += f; b.driver.pax += take; b.driver.today += take;
+        }
+      }
+      b.dwell = C.DWELL;
+    }
+
+    place(b) {
+      const pts = b.line.path.pts; let lo = 0, hi = pts.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].d <= b.d) lo = m; else hi = m; }
+      const A = pts[lo], B = pts[hi], f = clamp((b.d - A.d) / ((B.d - A.d) || 1), 0, 1);
+      b.x = A.x + (B.x - A.x) * f; b.y = A.y + (B.y - A.y) * f; b.fy = A.fy + (B.fy - A.fy) * f; b.tun = B.tun;
+      const dx = (B.x - A.x) * b.dir;
+      if (Math.abs(dx) > 0.5) b.face = dx > 0 ? 1 : -1;
+      const gx = (B.x - A.x) * b.dir * this.mx, gy = (B.y - A.y) * b.dir * this.my;   // heading on the ground
+      if (gx * gx + gy * gy > 0.25) b.ang = Math.atan2(gy, gx);
+    }
+  }
+
+  root.BusSim = { Sim, C };
+  if (typeof module !== 'undefined') module.exports = root.BusSim;
+})(typeof window !== 'undefined' ? window : globalThis);

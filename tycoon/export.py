@@ -1,0 +1,240 @@
+"""Export game data from the renderer's own view/terrain objects, so the game and the
+map share one transformation:  game/data/{projection,roads,demand}.json + game/tiles/."""
+import json
+import math
+import shutil
+
+import numpy as np
+import shapely
+from PIL import Image
+
+from .config import (DATA, KY, LAT0, LAT1, LON0, LON1, ROOT, SCALE, VIEW_AZIMUTH, ZS)
+from .osm import TO_5179, TO_WGS
+
+GAME = ROOT / "game"
+DRIVE = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential"}
+MAJOR = {"motorway", "trunk", "primary", "secondary", "tertiary"}
+TILE = 1024
+HSTEP = 24          # height grid spacing in flat px
+CELL = 100.0        # demand grid in metres
+
+# hubs that are not in the station data: (name, kind, lon, lat, weight)
+HUBS = [
+    ("남대문시장", "market", 126.9774, 37.5592, 90), ("광장시장", "market", 126.9997, 37.5701, 80),
+    ("동대문시장", "market", 127.0075, 37.5693, 80), ("방산시장", "market", 127.0010, 37.5683, 45),
+    ("중부시장", "market", 127.0010, 37.5646, 45), ("서울중앙시장", "market", 127.0190, 37.5665, 55),
+    ("명동거리", "tour", 126.9850, 37.5636, 110), ("N서울타워", "tour", 126.98823, 37.55117, 70),
+    ("덕수궁", "tour", 126.9750, 37.5658, 55), ("DDP", "tour", 127.0094, 37.5667, 80),
+    ("남산골한옥마을", "tour", 126.9937, 37.5592, 45), ("숭례문", "tour", 126.9753, 37.5600, 40),
+    ("청계광장", "tour", 126.9779, 37.5692, 50), ("장충체육관", "tour", 127.0068, 37.5582, 40),
+]
+STATION_W = 45      # per subway line serving a station
+SEOUL_STATION_W = 260
+
+
+def _screen(view, terr, box, flat):
+    """flat raster px (N,2) -> final image px, exactly as the renderer places things."""
+    flat = np.asarray(flat, float)
+    return np.column_stack([flat[:, 0] - box[0], flat[:, 1] + terr.top - terr.dz_at(flat) - box[1]])
+
+
+def projection(view, terr, box, size):
+    # lon/lat -> flat px as a quadratic fit (TM is that smooth over 6 km; residual is reported)
+    n = 25
+    lon, lat = np.meshgrid(np.linspace(LON0 - 0.004, LON1 + 0.004, n), np.linspace(LAT0 - 0.004, LAT1 + 0.004, n))
+    lon, lat = lon.ravel(), lat.ravel()
+    flat = view.px_of_lonlat(lon, lat)
+    lonc, latc = (LON0 + LON1) / 2, (LAT0 + LAT1) / 2
+    dl, dp = lon - lonc, lat - latc
+    A = np.column_stack([np.ones_like(dl), dl, dp, dl * dl, dl * dp, dp * dp])
+    cx, cy = (np.linalg.lstsq(A, flat[:, k], rcond=None)[0] for k in (0, 1))
+    resid = float(np.abs(np.column_stack([A @ cx, A @ cy]) - flat).max())
+    grid = terr.dz[::HSTEP, ::HSTEP]
+    return {
+        "about": "lon/lat -> flat px (quadratic) -> screen px: x = fx - crop[0]; "
+                 "y = fy + top - height(fx, fy) - crop[1]; height = bilinear lookup in the grid (px)",
+        "bbox": {"lat0": LAT0, "lat1": LAT1, "lon0": LON0, "lon1": LON1},
+        "scale": SCALE, "ky": KY, "zs": ZS, "view_azimuth": VIEW_AZIMUTH,
+        "m_per_flat_px": [1 / SCALE, 1 / (SCALE * KY)],
+        "image": list(size), "crop": [int(box[0]), int(box[1])], "top": int(terr.top),
+        "ll2flat": {"lon_c": lonc, "lat_c": latc, "cx": cx.tolist(), "cy": cy.tolist(), "max_residual_px": resid},
+        "height": {"step": HSTEP, "cols": int(grid.shape[1]), "rows": int(grid.shape[0]),
+                   "data": grid.astype(int).ravel().tolist()},
+    }
+
+
+def project_like_game(proj, lon, lat):
+    """Python twin of the game's project(): uses nothing but projection.json."""
+    L = proj["ll2flat"]
+    dl, dp = np.asarray(lon) - L["lon_c"], np.asarray(lat) - L["lat_c"]
+    A = np.column_stack([np.ones_like(dl), dl, dp, dl * dl, dl * dp, dp * dp])
+    fx, fy = A @ np.array(L["cx"]), A @ np.array(L["cy"])
+    h = proj["height"]
+    g = np.array(h["data"], float).reshape(h["rows"], h["cols"])
+    u = np.clip(fx / h["step"], 0, h["cols"] - 1.001)
+    v = np.clip(fy / h["step"], 0, h["rows"] - 1.001)
+    i, j = u.astype(int), v.astype(int)
+    a, b = u - i, v - j
+    z = g[j, i] * (1 - a) * (1 - b) + g[j, i + 1] * a * (1 - b) + g[j + 1, i] * (1 - a) * b + g[j + 1, i + 1] * a * b
+    return np.column_stack([fx - proj["crop"][0], fy + proj["top"] - z - proj["crop"][1]])
+
+
+def road_graph(highways, view, terr, box):
+    clip = view.bbox_poly
+    lines = []
+    for t, g, _ in highways:
+        if t.get("highway") not in DRIVE or t.get("subclass") in ("parking_aisle", "driveway", "alley"):
+            continue
+        g = g.intersection(clip)
+        for ln in getattr(g, "geoms", [g]):
+            if ln.geom_type == "LineString" and ln.length > 1:
+                c = np.round(np.asarray(ln.coords)[:, :2], 1)
+                lines.append((c, t["highway"] in MAJOR, "_tunnel" in t))
+    use = {}
+    for c, _, _ in lines:
+        for k, p in enumerate(map(tuple, c)):
+            use[p] = use.get(p, 0) + (2 if k in (0, len(c) - 1) else 1)
+    edges = []
+    for c, major, tun in lines:
+        start = 0
+        for k in range(1, len(c)):
+            if use[tuple(c[k])] >= 2 or k == len(c) - 1:
+                if k > start:
+                    edges.append((c[start:k + 1], major, tun))
+                start = k
+    # largest connected component
+    parent = {}
+
+    def find(a):
+        while parent.setdefault(a, a) != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for c, _, _ in edges:
+        parent[find(tuple(c[0]))] = find(tuple(c[-1]))
+    size = {}
+    for c, _, _ in edges:
+        r = find(tuple(c[0]))
+        size[r] = size.get(r, 0) + 1
+    root = max(size, key=size.get)
+    edges = [e for e in edges if find(tuple(e[0][0])) == root and tuple(e[0][0]) != tuple(e[0][-1])]
+    ids, nodes, out = {}, [], []
+
+    def nid(p):
+        if p not in ids:
+            ids[p] = len(nodes)
+            f = view.ground([p])
+            s = _screen(view, terr, box, f)[0]
+            nodes.append([int(round(f[0, 0])), int(round(f[0, 1])), int(round(s[0])), int(round(s[1]))])
+        return ids[p]
+    for c, major, tun in edges:
+        ln = shapely.LineString(c)
+        cs = np.asarray(ln.simplify(1.5).coords)
+        f = view.ground(cs)
+        s = _screen(view, terr, box, f)
+        pts = np.column_stack([f, s])[1:-1]
+        out.append([nid(tuple(c[0])), nid(tuple(c[-1])), round(ln.length, 1), int(major), int(tun),
+                    [int(round(v)) for v in pts.ravel()]])
+    return {"about": "nodes: [flat_x, flat_y, screen_x, screen_y]; edges: [a, b, length_m, major, tunnel, "
+                     "[flat_x, flat_y, screen_x, screen_y, ... interior polyline points]]",
+            "nodes": nodes, "edges": out}
+
+
+def demand(blds, view, terr, box):
+    cells = {}
+    for b in blds:
+        if "sprite" in b or b["style"] in ("canopy", "school", "church", "hanok", "stone", "brick"):
+            continue
+        kind = "r" if b["style"] in ("apt", "house") else "o"
+        c = b["poly"].centroid
+        floor = b["poly"].area * max(1.0, (b["h"] - b["min_h"]) / 3.3)
+        key = (kind, math.floor(c.x / CELL), math.floor(c.y / CELL))
+        a = cells.setdefault(key, [0.0, 0.0, 0.0])
+        a[0] += floor
+        a[1] += floor * c.x
+        a[2] += floor * c.y
+    pts = []
+    for (kind, _, _), (fl, sx, sy) in cells.items():
+        w = fl / 1000.0                       # weight = 1000 m2 of floor area
+        if w >= 1.0:
+            pts.append([kind, round(w, 1), sx / fl, sy / fl, ""])
+    # hubs: stations (weight per line) + hand list
+    tr = json.loads((DATA / "overture_transit.json").read_text())["features"] if (DATA / "overture_transit.json").exists() else []
+    st = {}
+    for o in tr:
+        if o["class"] in ("subway_station", "railway_station") and o.get("name"):
+            name = o["name"].replace("서울역", "서울")
+            st.setdefault(name, []).append((o["lon"], o["lat"]))
+    for name, ps in st.items():
+        lon, lat = np.mean(ps, axis=0)
+        x, y = TO_5179.transform(lon, lat)
+        w = SEOUL_STATION_W if name == "서울" else STATION_W * len(ps)
+        pts.append(["h", w, x, y, ("서울역" if name == "서울" else name + "역")])
+    for name, _, lon, lat, w in HUBS:
+        x, y = TO_5179.transform(lon, lat)
+        pts.append(["h", w, x, y, name])
+    xy = np.array([[p[2], p[3]] for p in pts])
+    keep = shapely.within(shapely.points(xy), view.bbox_poly)
+    flat = view.ground(xy)
+    scr = _screen(view, terr, box, flat)
+    lon, lat = TO_WGS.transform(xy[:, 0], xy[:, 1])
+    out = [{"t": p[0], "w": p[1], "lon": round(float(lo), 6), "lat": round(float(la), 6),
+            "fx": int(round(f[0])), "fy": int(round(f[1])), "x": int(round(s[0])), "y": int(round(s[1])),
+            **({"name": p[4]} if p[4] else {})}
+           for p, lo, la, f, s, k in zip(pts, lon, lat, flat, scr, keep) if k]
+    return {"about": "t: r=residential, o=office/commercial, h=hub; w: 1000 m2 floor area (hubs: tuned constant); "
+                     "fx,fy flat px (metric), x,y screen px", "cell_m": CELL, "points": out}
+
+
+def tiles(img):
+    """Background pyramid: level 0 = full size, each next level half. 1024 px PNG tiles."""
+    out = GAME / "tiles"
+    shutil.rmtree(out, ignore_errors=True)
+    rgb = img.convert("RGB")
+    levels = []
+    for lv in range(3):
+        im = rgb if lv == 0 else rgb.resize((rgb.width >> lv, rgb.height >> lv), Image.BOX)
+        (out / str(lv)).mkdir(parents=True)
+        nx, ny = math.ceil(im.width / TILE), math.ceil(im.height / TILE)
+        for ty in range(ny):
+            for tx in range(nx):
+                t = im.crop((tx * TILE, ty * TILE, min((tx + 1) * TILE, im.width), min((ty + 1) * TILE, im.height)))
+                t.quantize(64, dither=Image.NONE).save(out / str(lv) / f"{tx}_{ty}.png", optimize=True)
+        levels.append({"scale": 1 / (1 << lv), "w": im.width, "h": im.height, "nx": nx, "ny": ny})
+    return {"tile": TILE, "levels": levels}
+
+
+def occlusion(bdepth, box):
+    """Half-resolution building depth for the game: a road point / bus pixel is hidden where
+    the building drawn at that screen pixel is nearer to the camera (larger flat row).
+    Encoded as PNG: value = R * 256 + G = flat row + 1, 0 = no building."""
+    d = (bdepth[box[1]:box[3]:2, box[0]:box[2]:2] + 1).astype(np.uint16)
+    rgb = np.dstack([d >> 8, d & 255, np.zeros_like(d)]).astype(np.uint8)
+    Image.fromarray(rgb, "RGB").save(GAME / "data" / "occlusion.png", optimize=True)
+    return {"file": "data/occlusion.png", "scale": 0.5, "w": int(d.shape[1]), "h": int(d.shape[0]),
+            "about": "R*256+G = flat row (+1) of the building covering this pixel; hidden if > the object's flat y"}
+
+
+def run(img, view, terr, box, highways, blds, bdepth=None):
+    d = GAME / "data"
+    d.mkdir(parents=True, exist_ok=True)
+    proj = projection(view, terr, box, img.size)
+    proj["tiles"] = tiles(img)
+    if bdepth is not None:
+        proj["occlusion"] = occlusion(bdepth, box)
+    # self-check: the json-only projection must reproduce the renderer
+    rng = np.random.default_rng(1)
+    lon, lat = rng.uniform(LON0, LON1, 4000), rng.uniform(LAT0, LAT1, 4000)
+    err = np.abs(project_like_game(proj, lon, lat) - _screen(view, terr, box, view.px_of_lonlat(lon, lat)))
+    proj["self_check_px"] = {"max": float(err.max()), "p99": float(np.percentile(err, 99)), "mean": float(err.mean())}
+    roads = road_graph(highways, view, terr, box)
+    dem = demand(blds, view, terr, box)
+    dump = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
+    (d / "projection.json").write_text(dump(proj))
+    (d / "roads.json").write_text(dump(roads))
+    (d / "demand.json").write_text(dump(dem))
+    kinds = {k: sum(1 for p in dem["points"] if p["t"] == k) for k in "roh"}
+    wsum = {k: round(sum(p["w"] for p in dem["points"] if p["t"] == k)) for k in "roh"}
+    print(f"[export] projection self-check px: {proj['self_check_px']}  (fit residual {proj['ll2flat']['max_residual_px']:.3f})")
+    print(f"[export] roads: {len(roads['nodes'])} nodes, {len(roads['edges'])} edges, "
+          f"{sum(e[2] for e in roads['edges']) / 1000:.0f} km; demand points {kinds}, weight {wsum}")

@@ -1,0 +1,63 @@
+"""Global settings: area, projection, palette."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+OUT = ROOT / "out"
+
+# bbox (south, west, north, east) -- Jung-gu, Seoul plus margin
+LAT0, LAT1 = 37.540, 37.575
+LON0, LON1 = 126.960, 127.030
+
+# --- projection ------------------------------------------------------------
+SCALE = 1.15       # screen px per metre along the screen-x axis
+KY = 0.5           # vertical squash of the ground plane (2:1 "tycoon" dimetric)
+ZS = SCALE         # screen px per metre of height (terrain and buildings alike)
+# Compass bearing the camera looks towards. 135 = camera in the NW looking SE.
+VIEW_AZIMUTH = 135.0
+MARGIN = 40        # px of empty border around the map
+
+DEM_ZOOM = 14      # Terrarium tile zoom (~7.5 m / px at this latitude)
+DEM_OPEN_M = 90    # diameter of the opening that removes building bumps from the DEM
+DEM_SMOOTH_M = 18  # gaussian sigma; SRTM is a surface model and is lumpy in cities
+
+SEED = 5179
+
+# --- palette (final image is quantised to exactly these colours) --------------
+PALETTE = {
+    "void":      (21, 21, 28),
+    "outline":   (43, 43, 51),
+    "grey1":     (74, 74, 85),
+    "grey2":     (108, 108, 120),
+    "grey3":     (142, 142, 154),
+    "grey4":     (180, 180, 188),
+    "grey5":     (214, 214, 220),
+    "white":     (244, 244, 240),
+    "green0":    (24, 62, 38),
+    "green1":    (38, 92, 48),
+    "green2":    (58, 124, 58),
+    "green3":    (90, 160, 66),
+    "green4":    (126, 196, 84),
+    "green5":    (168, 220, 110),
+    "water0":    (32, 78, 150),
+    "water1":    (52, 116, 200),
+    "water2":    (104, 170, 232),
+    "glass0":    (24, 52, 104),
+    "glass1":    (40, 88, 160),
+    "glass2":    (150, 204, 240),
+    "soil0":     (70, 46, 30),
+    "soil1":     (112, 78, 48),
+    "soil2":     (156, 114, 68),
+    "ochre":     (204, 164, 92),
+    "sand":      (228, 206, 150),
+    "ground":    (206, 198, 176),
+    "ground2":   (188, 178, 156),
+    "red0":      (128, 38, 32),
+    "red1":      (192, 58, 44),
+    "red2":      (226, 100, 62),
+    "orange1":   (232, 138, 44),
+    "orange2":   (244, 180, 80),
+    "yellow":    (244, 216, 64),
+    "teal":      (60, 150, 140),
+}
+P = PALETTE
