@@ -104,6 +104,31 @@
   .days { display: flex; align-items: flex-end; gap: 4px; height: 90px; margin-top: 6px; }
   .days div { flex: 1; text-align: center; font-size: 10px; color: #b4b4bc; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
   .days i { display: block; border-radius: 3px 3px 0 0; min-height: 2px; }
+  #boot { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    padding: 24px; background: #15151c; text-align: center; transition: opacity .35s; }
+  #boot h1 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; } #boot h1 span { color: #f4d840; }
+  #boot .sub { color: #b4b4bc; font-size: 13px; margin-top: -6px; }
+  #road { position: relative; width: min(320px, 86vw); height: 54px; overflow: hidden; border-radius: 8px; background: #2b2b33; image-rendering: pixelated; }
+  #road::before { content: ''; position: absolute; left: 0; right: 0; top: 30px; height: 18px; background: #4a4a55; }
+  #road::after { content: ''; position: absolute; left: -40px; right: 0; top: 38px; height: 2px;
+    background: repeating-linear-gradient(90deg, #f4f4f0 0 14px, transparent 14px 40px); animation: lane .5s linear infinite; }
+  @keyframes lane { to { transform: translateX(40px); } }
+  #road .sky i { position: absolute; bottom: 24px; width: 18px; background: #3474c8; box-shadow: inset 0 4px 0 #b4b4bc; animation: sky 6s linear infinite; }
+  @keyframes sky { from { transform: translateX(-60px); } to { transform: translateX(380px); } }
+  #road svg { position: absolute; left: 50%; top: 15px; width: 66px; height: 30px; margin-left: -33px; animation: bob .5s steps(2) infinite; }
+  @keyframes bob { 50% { transform: translateY(-1px); } }
+  #bar { width: min(320px, 86vw); height: 10px; background: #2b2b33; border-radius: 5px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #f4d840; transition: width .2s; }
+  #bootMsg { font-size: 13px; color: #b4b4bc; min-height: 18px; }
+  #nameForm { display: none; flex-direction: column; gap: 10px; width: min(320px, 86vw); }
+  #nameForm label { font-size: 14px; font-weight: 700; }
+  #nameRow { display: flex; align-items: center; gap: 8px; }
+  #nameIn { flex: 1; min-width: 0; height: 50px; border: 3px solid #4a4a55; border-radius: 10px; background: #2b2b33; color: #fff; font-size: 20px; font-weight: 800; text-align: center;
+    -webkit-user-select: text; user-select: text; outline: none; } #nameIn:focus { border-color: #f4d840; }
+  #nameRow b { font-size: 18px; white-space: nowrap; }
+  #startB { height: 56px; border: 0; border-radius: 10px; background: #f4d840; color: #15151c; font-size: 18px; font-weight: 800; }
+  #startB:disabled { opacity: .4; }
+  #boss { font-size: 10px; font-weight: 500; color: #b4b4bc; display: block; overflow: hidden; text-overflow: ellipsis; }
   #over { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
   #over div { background: #2b2b33; border: 3px solid #f4d840; border-radius: 12px; padding: 20px; margin: 20px; text-align: center; max-width: 340px; }
   #over h1 { margin: 0 0 8px; font-size: 24px; }
@@ -114,7 +139,7 @@
 <body>
 <canvas id="cv"></canvas>
 <div id="top">
-  <div class="cell"><small>자금</small><span id="money">-</span></div>
+  <div class="cell"><small id="boss">자금</small><span id="money">-</span></div>
   <div class="cell"><small>오늘 승객</small><span id="pax">-</span></div>
   <div class="cell"><small id="dayn">1일차</small><span id="clock">05:00</span></div>
   <button id="menu">회사<br>정보</button>
@@ -131,6 +156,20 @@
 </div>
 <div id="info"><div id="infoH"><button data-t="line">노선</button><button data-t="staff">직원</button><button data-t="money">자금</button><button data-t="gov">정부</button><button id="infoX">✕</button></div><div id="infoB"></div></div>
 <div id="tip"></div>
+<div id="boot">
+  <h1>중구 <span>버스</span> 타이쿤</h1>
+  <div class="sub">서울 중구에서 버스 회사를 키워 보세요</div>
+  <div id="road"><div class="sky"><i style="height:22px;animation-delay:-1s"></i><i style="height:14px;animation-delay:-2.6s;background:#d6d6dc"></i><i style="height:28px;animation-delay:-4.1s"></i><i style="height:18px;animation-delay:-5.3s;background:#c8823c"></i></div>
+    <svg viewBox="0 0 66 30"><rect x="1" y="2" width="64" height="22" rx="4" fill="#d6d6dc"/><rect x="1" y="2" width="64" height="5" rx="2" fill="#ff3b30"/><rect x="5" y="9" width="50" height="8" fill="#15151c"/><rect x="57" y="9" width="7" height="9" fill="#2b2b33"/>
+      <rect x="14" y="18" width="14" height="5" fill="#3474c8"/><rect x="62" y="19" width="3" height="3" fill="#f4d840"/><circle cx="15" cy="25" r="4.5" fill="#15151c"/><circle cx="50" cy="25" r="4.5" fill="#15151c"/><circle cx="15" cy="25" r="1.5" fill="#b4b4bc"/><circle cx="50" cy="25" r="1.5" fill="#b4b4bc"/></svg></div>
+  <div id="bar"><i></i></div>
+  <div id="bootMsg">지도를 불러오는 중…</div>
+  <form id="nameForm" autocomplete="off">
+    <label for="nameIn">사장님 성함을 알려 주세요</label>
+    <div id="nameRow"><input id="nameIn" maxlength="8" placeholder="예: 김중구" enterkeyhint="go"><b>사장님</b></div>
+    <button id="startB" type="submit" disabled>출근하기</button>
+  </form>
+</div>
 <div id="over"><div><h1 id="overT"></h1><p id="overP"></p><button onclick="location.reload()">다시 하기</button></div></div>
 
 <script src="sim.js"></script>
@@ -145,12 +184,36 @@ let mode = null, draft = [], draftPath = null, editing = null, speed = 1, lastT 
 const won = n => n >= 1e8 ? (n / 1e8).toFixed(2) + '억' : Math.round(n / 1e4).toLocaleString() + '만';
 
 // ---------------------------------------------------------------- loading
-Promise.all(['projection', 'roads', 'demand'].map(n => fetch('data/' + n + '.json').then(r => r.json()))).then(([p, roads, demand]) => {
+let started = false, boss = '';
+const esc = t => t.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const sir = () => esc(boss) + ' 사장님';
+const boot = { done: 0, total: 5, step(msg) { this.done++; $('bar').firstChild.style.width = Math.min(100, this.done / this.total * 100) + '%'; if (msg) $('bootMsg').textContent = msg; } };
+function bootReady() {
+  $('bootMsg').textContent = '준비 완료'; $('bar').style.display = 'none'; $('nameForm').style.display = 'flex';
+  let saved = ''; try { saved = localStorage.getItem('bossName') || ''; } catch (e) {}
+  $('nameIn').value = saved; $('startB').disabled = !saved.trim();
+}
+$('nameIn').oninput = () => { $('startB').disabled = !$('nameIn').value.trim(); };
+$('nameForm').onsubmit = e => { e.preventDefault();
+  boss = $('nameIn').value.trim().slice(0, 8); if (!boss) return;
+  try { localStorage.setItem('bossName', boss); } catch (e) {}
+  $('nameIn').blur(); $('boss').textContent = boss + ' 사장님';
+  $('boot').style.opacity = 0; setTimeout(() => { $('boot').style.display = 'none'; }, 380);
+  started = true; setMode(null);
+  toast(`<b>${sir()}</b>, 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.C.START_MONEY)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.`, 5000);
+};
+const NAMES = { projection: '지도 좌표', roads: '도로망', demand: '승객 수요' };
+Promise.all(['projection', 'roads', 'demand'].map(n => fetch('data/' + n + '.json').then(r => r.json()).then(j => { boot.step(NAMES[n] + ' 불러옴'); return j; }))).then(([p, roads, demand]) => {
   proj = p;
   sim = new BusSim.Sim(roads, demand, proj);
   window.sim = sim;
   tiles = proj.tiles.levels.map(() => new Map());
   loadOcclusion();
+  // the whole map at its coarsest level, so the first view is never blank
+  const far = proj.tiles.levels.length - 1, FL = proj.tiles.levels[far]; let left = FL.nx * FL.ny; boot.total = 4 + left;
+  const one = () => { boot.step('지도 그림 불러오는 중…'); if (--left === 0) setTimeout(() => boot.step('건물 높이 불러오는 중…'), 0); };
+  for (let ty = 0; ty < FL.ny; ty++) for (let tx = 0; tx < FL.nx; tx++) { const t = tile(far, tx, ty); t.img.addEventListener('load', one); t.img.addEventListener('error', one); }
+  const wait = setInterval(() => { if (left <= 0 && (occ || !proj.occlusion)) { clearInterval(wait); $('bar').firstChild.style.width = '100%'; setTimeout(bootReady, 250); } }, 100);
   const c = sim.project(126.9790, 37.5625);                 // start over City Hall / Myeong-dong
   resize();
   cam.z = Math.max(0.35, Math.min(W, H) / 1500);
@@ -433,12 +496,13 @@ function hud() {
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
     if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost;
-      toast(`<b>${r.day}일차 결산</b> 승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : ''), 5000); }
+      toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
       $('overT').textContent = ev.type === 'win' ? '🎉 클리어!' : '💸 파산';
+      const who = boss + ' 사장님, ';
       $('overP').textContent = ev.type === 'win'
-        ? `${sim.day}일차에 하루 승객 ${C.GOAL.toLocaleString()}명 달성!\n노선 ${sim.lines.length}개 · 버스 ${sim.buses.length}대 · 정류장 ${sim.stops.length}개`
-        : `${sim.day}일차에 자금이 바닥났습니다.\n하루 최고 승객 ${sim.best.toLocaleString()}명\n수요가 큰 곳(노란 거점·파란 업무지)을 이어 보세요.`;
+        ? `${who}축하드립니다!\n${sim.day}일차에 하루 승객 ${C.GOAL.toLocaleString()}명 달성!\n노선 ${sim.lines.length}개 · 버스 ${sim.buses.length}대 · 정류장 ${sim.stops.length}개`
+        : `${who}${sim.day}일차에 자금이 바닥났습니다.\n하루 최고 승객 ${sim.best.toLocaleString()}명\n수요가 큰 곳(노란 거점·파란 업무지)을 이어 보세요.`;
       $('over').style.display = 'flex';
     }
   }
@@ -548,7 +612,7 @@ function infoHTML(tab) {
     const by = sim.lines.map(l => [l, sim.buses.filter(b => b.line === l)]).filter(x => x[1].length), mx = Math.max(1, ...sim.buses.map(b => b.driver.today));
     const labor = sim.strike ? ['✕ 파업 중', 'neg'] : sim.wage <= C.STRIKE_WAGE ? ['! 내일부터 파업', 'neg'] : sim.wage < C.WAGE ? ['△ 불만', ''] : sim.wage > C.WAGE ? ['✓ 좋음', 'pos'] : ['– 보통', ''];
     return `<div class="card hero"><div class="pics people">${nb ? by.map(([l, bs]) => person(l.color).repeat(bs.length)).join('') : '<span class="dim">기사 없음</span>'}</div>
-        <div><div class="dim">운전기사</div><div class="big">${nb}<small>명</small></div><div class="dim">하루 임금 ₩${won(nb * sim.wage)}</div></div></div>
+        <div><div class="dim">대표 ${sir()} · 운전기사</div><div class="big">${nb}<small>명</small></div><div class="dim">하루 임금 ₩${won(nb * sim.wage)}</div></div></div>
       ${by.length ? `<div class="legend" style="margin:-2px 4px 8px">${by.map(([l, bs]) => `<span>${dot(l.color)}${l.no}번 ${bs.length}명</span>`).join('')}</div>` : ''}
       <h2>임금 조절 <span class="dim">· 기사 1인 일급</span></h2><div class="card">${step('wage', W_(sim.wage), 10000)}
         ${scale(C.WAGE_MIN, C.WAGE_MAX, sim.wage, { zones: [[C.WAGE_MIN, C.STRIKE_WAGE + 5000, BAD, '이 구간은 매일 오전 파업', '파업'], [C.STRIKE_WAGE + 5000, C.WAGE_MAX, '#4a4a55', '']], ticks: [[C.WAGE]], labels: [[C.WAGE_MIN, '10만'], [C.WAGE, '기준 14만'], [C.WAGE_MAX, '20만']] })}
@@ -643,7 +707,7 @@ function setMode(m) {
     line: editing ? `노선 수정: 끝 정류장을 탭하면 빼고, 다른 정류장을 탭하면 이어 붙입니다 (${draft.length}개) — <b>노선</b> 버튼으로 저장`
       : draft.length ? `정류장 ${draft.length}개 선택 — 계속 탭하고 <b>노선</b> 버튼으로 완성` : '정류장을 순서대로 탭하세요',
     bus: sim.lines.length ? '노선을 탭하면 버스 1대 구매·투입' : '먼저 노선을 만드세요',
-  }[mode] || (sim.stops.length ? '정류장이나 노선을 탭하면 정보·수정·삭제' : '<b>정류장</b> → <b>노선</b> → <b>버스</b> 순서로 시작하세요. 목표: 하루 승객 3,000명');
+  }[mode] || (sim.stops.length ? '정류장이나 노선을 탭하면 정보·수정·삭제' : (boss ? sir() + ', ' : '') + '<b>정류장</b> → <b>노선</b> → <b>버스</b> 순서로 시작하세요. 목표: 하루 승객 3,000명');
 }
 
 $('bStop').onclick = () => setMode(mode === 'stop' ? null : 'stop');
@@ -718,7 +782,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clie
 // ---------------------------------------------------------------- main loop
 function frame(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t;
-  if (!window.PAUSED && !infoTab) sim.update(dt * speed);
+  if (!window.PAUSED && !infoTab && started) sim.update(dt * speed);
   const iw = proj.image[0], ih = proj.image[1];
   cam.x = Math.max(-W / cam.z * 0.5, Math.min(iw - W / cam.z * 0.5, cam.x));
   cam.y = Math.max(-H / cam.z * 0.5, Math.min(ih - H / cam.z * 0.5, cam.y));
