@@ -41,7 +41,12 @@
     },
     RED_LOCAL: 0.3,        // share of ordinary in-town riders willing to pay the express fare when red is their only bus
     XFER: 0.5,             // a trip that needs one transfer attracts this share of a direct trip's riders
-    GROW: null,            // a city still filling up: [demand share on day 1, added per day, ceiling]
+    GROW: null,
+    // weather of the day: [name, icon, chance, demand, bus speed, patience]
+    WEATHER: { clear: ['맑음', '☀️', 0.50, 1, 1, 1], cloud: ['흐림', '☁️', 0.17, 1, 1, 1], rain: ['비', '🌧️', 0.19, 1.15, 0.93, 0.8],
+               snow: ['눈', '❄️', 0.07, 0.9, 0.75, 0.85], heat: ['폭염', '🥵', 0.07, 1.08, 1, 0.75] },
+    FEST_EVERY: 3, FEST_BOOST: 4,      // every n-th day one hub holds a festival: its pull is multiplied for that day
+    EVENTS: true,            // a city still filling up: [demand share on day 1, added per day, ceiling]
     GATE_W: 450,           // commuters waiting outside the map at each gateway (red lines only)
     GATES: [['서대문 방면', 126.9608, 37.5655], ['마포 방면', 126.9612, 37.5495], ['용산 방면', 126.9725, 37.5412], ['한남 방면', 127.0050, 37.5412],
             ['왕십리 방면', 127.0288, 37.5610], ['혜화 방면', 127.0015, 37.5742], ['광화문 방면', 126.9770, 37.5742]],
@@ -68,6 +73,8 @@
   /** 0, 1/2, 1/4, 3/4, 1/8 ... : spreads the buses of a loop line evenly around it */
   const vdc = k => { let f = 0.5, v = 0; for (; k; k >>= 1, f /= 2) if (k & 1) v += f; return v; };
 
+  const hash01 = n => { let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); x ^= x >>> 13; x = Math.imul(x, 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
+
   class Sim {
     constructor(roads, demand, proj) {
       this.C = C; this.proj = proj;
@@ -92,7 +99,7 @@
         return ed;
       });
       // ---- demand
-      this.demand = demand.points.map(p => ({ t: p.t, w: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
+      this.demand = demand.points.map(p => ({ t: p.t, w: p.w, w0: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
       // gateways: where commuters from outside the map can be picked up by red (express) lines
       for (const [name, lon, lat] of C.GATES) {
         const p = this.project(lon, lat), g = this.snap(p.x, p.y, 350);
@@ -107,6 +114,8 @@
       this.dayIncome = 0; this.dayCost = 0; this.history = []; this.state = 'play'; this.best = 0;
       this.events = []; this.xfers = 0; this.led = this.newLedger(); this.gov = { grade: null, ratio: 0, subsidy: 0, total: 0, notices: [] }; this.hires = 0;
       this.wage = C.WAGE; this.maint = C.MAINT; this.promo = 0; this.fare = C.FARE; this.fareReq = null; this.strike = false; this.rs = 12345;
+      this.seed = this.demand.length * 31 + this.nodes.length;
+      this.weather = 'clear'; this.forecast = 'clear'; this.fest = null; this.festNext = null;
       this.tune();
       this.nextStop = 0; this.nextLine = 0; this.byId = new Map();
       for (const d of this.demand) d.stop = null;
@@ -137,8 +146,33 @@
       this.promoF = 1 + C.PROMO_GAIN * (1 - Math.pow(0.5, this.promo / C.PROMO_HALF));
       this.fareF = Math.pow(C.FARE / this.fare, C.FARE_ELAST);
       this.growF = C.GROW ? Math.min(C.GROW[2], C.GROW[0] + C.GROW[1] * (this.day - 1)) : 1;
-      this.demandF = this.promoF * this.fareF * this.growF;
+      const W = C.WEATHER[this.weather] || C.WEATHER.clear;
+      this.speedF *= W[4]; this.patienceF *= W[5];
+      this.demandF = this.promoF * this.fareF * this.growF * W[3];
       if (this.wage > C.STRIKE_WAGE && this.strike) { this.strike = false; this.notice('임금 인상으로 파업이 끝났습니다', 'good'); }
+    }
+    weatherOf(day) {
+      if (!C.EVENTS || day <= 1) return 'clear';
+      let r = hash01(day * 7919 + this.seed), k = 'clear';
+      for (const [n, w] of Object.entries(C.WEATHER)) { k = n; if ((r -= w[2]) < 0) break; }
+      return k;
+    }
+    festOf(day) {
+      if (!C.EVENTS || day < C.FEST_EVERY || day % C.FEST_EVERY) return null;
+      const hubs = this.demand.filter(d => d.t === 'h').sort((a, b) => b.w0 - a.w0).slice(0, 8);
+      return hubs.length ? hubs[Math.floor(hash01(day * 104729 + this.seed) * hubs.length)] : null;
+    }
+    /** set the weather and the festival of the (new) day and announce tomorrow's */
+    startDay() {
+      this.weather = this.weatherOf(this.day); this.forecast = this.weatherOf(this.day + 1);
+      const f = this.festOf(this.day), was = this.fest;
+      this.fest = f; this.festNext = this.festOf(this.day + 1);
+      if (f || was) { for (const d of this.demand) d.w = d.w0; if (f) f.w = f.w0 * C.FEST_BOOST; if (this.stops) this.assignDemand(); }
+      this.tune();
+      const W = C.WEATHER[this.weather];
+      if (W[3] !== 1 || W[4] !== 1 || W[5] !== 1) this.notice(`오늘 날씨 ${W[1]} ${W[0]}: ` + { rain: '버스 이용객이 늘지만 오래 기다리지 않습니다', snow: '도로가 미끄러워 버스가 느려집니다', heat: '승객이 정류장에서 오래 버티지 못합니다' }[this.weather], this.weather === 'snow' ? 'bad' : 'info');
+      if (f) this.notice(`오늘 ${f.name} 일대 축제: 방문객이 평소의 ${C.FEST_BOOST}배입니다`, 'good');
+      if (this.festNext) this.notice(`내일 ${this.festNext.name} 일대에서 축제가 열립니다. 임시 증차를 검토하세요`, 'info');
     }
     T(line) { return C.TYPES[line.type]; }
     runCost(line) { return this.wage + (line ? this.T(line).fuel : C.FUEL) + this.maint; }   // one bus, one day
@@ -509,7 +543,7 @@
         if (this.repairDue) { this.led.maint += this.repairDue; this.pendingCost = this.repairDue; this.repairDue = 0; }
         this.history.push(rec); this.events.push({ type: 'day', rec });
         for (const l of this.lines) { l.last = { pax: l.pax, net: l.income - l.cost }; l.pax = l.income = l.cost = 0; }
-        this.day++; if (C.GROW) { const g = this.growF; this.tune(); if (this.growF > g) this.notice(`새 아파트 입주로 승객 수요가 늘었습니다 (입주율 ${Math.round(this.growF * 100)}%)`, 'good'); }
+        this.day++; const g0 = this.growF; this.startDay(); if (C.GROW) { if (this.growF > g0) this.notice(`새 아파트 입주로 승객 수요가 늘었습니다 (입주율 ${Math.round(this.growF * 100)}%)`, 'good'); }
         this.today = 0; this.dayIncome = 0; this.dayCost = this.pendingCost || 0; this.pendingCost = 0; this.lost = 0;
       }
     }

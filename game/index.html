@@ -668,6 +668,46 @@ function draw() {
     ctx.globalAlpha = 1;
   }
   ctx.textBaseline = 'alphabetic';
+  drawFest(px, vis);
+  drawWeather();
+}
+
+/** today's festival (gold, pulsing) and tomorrow's (grey) marked on the map */
+function drawFest(px, vis) {
+  for (const [f, now] of [[sim.festNext, false], [sim.fest, true]]) {
+    if (!f || !vis(f.x, f.y, 400)) continue;
+    const a = now ? (performance.now() / 900) % 1 : 0.5, rx = 300 / sim.mx, ry = 300 / sim.my;
+    ctx.beginPath(); ctx.ellipse(f.x, f.y, rx * (0.35 + 0.65 * a), ry * (0.35 + 0.65 * a), 0, 0, 7);
+    ctx.strokeStyle = now ? '#f4d840' : '#c8c8d0'; ctx.globalAlpha = now ? 1 - a : 0.7; ctx.lineWidth = 3 * px; ctx.setLineDash(now ? [] : [6 * px, 5 * px]); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    const t = (now ? '🎪 ' : '내일 🎪 ') + f.name + ' 축제';
+    ctx.font = `bold ${13 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(t).width + 12 * px, y = f.y - 52 * px;
+    ctx.fillStyle = now ? '#f4d840' : '#3a3a44'; ctx.fillRect(f.x - w / 2, y - 10 * px, w, 20 * px);
+    ctx.fillStyle = now ? '#15151c' : '#f4f4f0'; ctx.fillText(t, f.x, y + px);
+    ctx.textBaseline = 'alphabetic';
+  }
+}
+
+/** rain streaks, snow flakes, heat haze: drawn over the map in screen pixels */
+const WX = { p: [], kind: '' };
+function drawWeather() {
+  const k = sim.weather; if (k === 'clear') return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (k === 'cloud' || k === 'rain' || k === 'snow') { ctx.fillStyle = k === 'cloud' ? 'rgba(40,46,60,.14)' : k === 'rain' ? 'rgba(30,40,62,.26)' : 'rgba(210,220,235,.16)'; ctx.fillRect(0, 0, W, H); }
+  if (k === 'heat') { ctx.fillStyle = 'rgba(255,150,40,.10)'; ctx.fillRect(0, 0, W, H); }
+  if (k === 'rain' || k === 'snow') {
+    const n = k === 'rain' ? 110 : 80;
+    if (WX.kind !== k || WX.p.length !== n) { WX.kind = k; WX.p = Array.from({ length: n }, () => ({ x: Math.random() * W, y: Math.random() * H, v: 0.7 + Math.random() * 0.6 })); }
+    const dt = Math.min(0.05, (performance.now() - (WX.t || 0)) / 1000); WX.t = performance.now();
+    ctx.fillStyle = k === 'rain' ? 'rgba(190,215,255,.75)' : 'rgba(255,255,255,.92)';
+    for (const f of WX.p) {
+      if (k === 'rain') { f.y += 620 * f.v * dt; f.x -= 150 * f.v * dt; for (let i = 0; i < 5; i++) ctx.fillRect(Math.round(f.x + i * 1.5), Math.round(f.y - i * 6), 2, 6); }
+      else { f.y += 70 * f.v * dt; f.x += Math.sin((f.y + f.v * 400) / 40) * 22 * dt; const r = f.v > 1 ? 3 : 2; ctx.fillRect(Math.round(f.x), Math.round(f.y), r, r); }
+      if (f.y > H + 30) { f.y = -30; f.x = Math.random() * (W + 150); }
+      if (f.x < -30) f.x += W + 60;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- HUD
@@ -679,11 +719,11 @@ function hud() {
   $('money').textContent = '₩' + won(sim.money);
   $('money').style.color = sim.money < Math.max(sim.dailyRun(), sim.runCost()) ? '#ff6b5e' : '#fff';
   $('pax').textContent = sim.today.toLocaleString() + ' / ' + C.GOAL.toLocaleString();
-  $('dayn').textContent = sim.day + '일차';
+  $('dayn').textContent = sim.day + '일차 ' + sim.C.WEATHER[sim.weather][1] + (sim.fest ? '🎪' : '');
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
     if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost;
-      toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
+      toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + `<br>오늘 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + sim.fest.name + ' 축제' : ''} · 내일 ${C.WEATHER[sim.forecast][1]}${sim.festNext ? ' 🎪 ' + sim.festNext.name : ''}` + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
       $('overT').textContent = ev.type === 'win' ? '🎉 클리어!' : '💸 파산';
       const who = boss + ' 사장님, ';
