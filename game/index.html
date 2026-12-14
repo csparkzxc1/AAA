@@ -193,7 +193,7 @@
     <button id="startB" type="submit" disabled>출근하기</button>
   </form>
 </div>
-<div id="over"><div><h1 id="overT"></h1><p id="overP"></p><button id="overNext" style="display:none;margin-bottom:8px"></button><br><button onclick="location.reload()">다시 하기</button></div></div>
+<div id="over"><div><h1 id="overT"></h1><p id="overP"></p><button id="overNext" style="display:none;margin-bottom:8px"></button><button id="overKeep" style="display:none;margin-bottom:8px">계속 운영하기</button><br><button onclick="location.reload()">다시 하기</button></div></div>
 
 <script src="sim.js"></script>
 <script>
@@ -900,6 +900,7 @@ function draw() {
     ctx.globalAlpha = 1;
   }
   ctx.textBaseline = 'alphabetic';
+  drawLots(px, vis);
   drawReqs(px, vis);
   drawFest(px, vis);
   drawWeather();
@@ -991,6 +992,16 @@ function drawNight(vx0, vy0, vx1, vy1, px) {
 /** today's festival (gold, pulsing) and tomorrow's (grey) marked on the map */
 const lookAt = (x, y) => { cam.x = x - W / 2 / cam.z; cam.y = y - H / 2 / cam.z; };
 /** residents' requests: a house pin, a flag pin and a dashed link between them */
+function drawLots(px, vis) {
+  const L = sel && sel.type === 'lots' ? sim.lotsOf(sel.stop) : null, per = 3, pg = L ? sel.page % Math.max(1, Math.ceil(L.length / per)) : 0;
+  const rx = 50 / sim.mx, ry = rx * proj.ky;
+  const cell = (d, fill, line) => { ctx.beginPath(); ctx.moveTo(d.x, d.y - ry); ctx.lineTo(d.x + rx, d.y); ctx.lineTo(d.x, d.y + ry); ctx.lineTo(d.x - rx, d.y); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = line; ctx.lineWidth = 1.5 * px; ctx.stroke(); };
+  if (L) L.forEach((d, i) => { if (!vis(d.x, d.y, 80)) return; const on = i >= pg * per && i < pg * per + per;
+    cell(d, d.own ? 'rgba(244,216,64,.45)' : on ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.10)', d.own ? '#f4d840' : on ? '#fff' : 'rgba(255,255,255,.4)');
+    if (on || d.own) { ctx.font = `bold ${12 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#15151c'; ctx.strokeText(i + 1, d.x, d.y + 4 * px); ctx.fillStyle = d.own ? '#f4d840' : '#fff'; ctx.fillText(i + 1, d.x, d.y + 4 * px); } });
+  for (const d of sim.demand) { if (!d.own || !vis(d.x, d.y, 40) || (L && L.includes(d))) continue;                      // my property: a small company flag
+    ctx.fillStyle = '#15151c'; ctx.fillRect(d.x - px, d.y - 16 * px, 2 * px, 16 * px); ctx.fillStyle = '#f4d840'; ctx.fillRect(d.x + px, d.y - 16 * px, 9 * px, 6 * px); ctx.strokeStyle = '#15151c'; ctx.lineWidth = px; ctx.strokeRect(d.x + px, d.y - 16 * px, 9 * px, 6 * px); }
+}
 function drawReqs(px, vis) {
   for (const q of sim.reqs) {
     const A = q.from, B = q.to, on = sel && sel.q === q, left = q.due - sim.day;
@@ -1076,6 +1087,7 @@ function hud() {
         ? `${who}축하드립니다!\n${sim.day}일차에 하루 승객 ${C.GOAL.toLocaleString()}명 달성!\n노선 ${sim.lines.length}개 · 버스 ${sim.buses.length}대 · 정류장 ${sim.stops.length}개`
         : `${who}${sim.day}일차에 자금이 바닥났습니다.\n하루 최고 승객 ${sim.best.toLocaleString()}명\n수요가 큰 곳(노란 거점·파란 업무지)을 이어 보세요.`;
       if (ev.type === 'win') {
+        { const k = $('overKeep'); k.style.display = ''; k.onclick = () => { sim.keepPlaying(); $('over').style.display = 'none'; saveGame(); toast('목표를 달성했습니다. 이제 회사 가치를 키워 보세요 — <b>회사 정보 › 자금</b>', 4500); }; }
         if (!cleared.includes(CITY)) { cleared.push(CITY); store.set('cleared', cleared); }
         const nx = Object.keys(CITIES).find(k => CITIES[k].needs === CITY);
         if (nx) { $('overP').textContent += `\n\n다음 도시 '${CITIES[nx].name}'이(가) 열렸습니다.`; const b = $('overNext'); b.style.display = ''; b.textContent = CITIES[nx].name + '(으)로 진출';
@@ -1119,6 +1131,10 @@ function panelInfo() {
   } else if (sel.type === 'line') { const l = sel.line;
     h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · ${l.type === 'tram' ? '전차' : '버스'} ${l.buses}대 · ${l.loop ? (l.both ? '양방향 순환 한 바퀴' : '순환 한 바퀴') : '편도'} ${(l.path.len / 1000).toFixed(1)}km<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
       (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '');
+  } else if (sel.type === 'lots') { const s = sel.stop, L = sim.lotsOf(s), own = L.filter(d => d.own), heat = sim.lotHeat({ stop: s });
+    h = `<b>🏢 주변 부동산</b> ${L.length}곳 · 보유 ${own.length}곳` + (own.length ? ` · 임대료 하루 <b class="pos">₩${won(own.reduce((a, d) => a + sim.lotRent(d), 0))}</b>` : '') +
+      `<br>이 정류장 어제 이용 ${(s.useY || 0).toLocaleString()}명 · 시세 <b>${Math.round(heat * 100)}%</b> <small>(이용객이 ${C.LOT.PAX}명에 가까울수록 최대 ${Math.round((1 + C.LOT.HEAT) * 100)}%까지 천천히 오릅니다)</small>` +
+      `<br><small>지도의 번호가 붙은 칸이 매물입니다. 임대료는 시세의 ${C.LOT.RENT * 100}%/일, 팔 때는 시세의 ${C.LOT.SELL * 100}%를 받습니다.</small>`;
   } else if (sel.type === 'stop') { const s = sel.stop;
     h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.join(', ') : ''}<br>대기 ${s.waiting}명 · ` +
       (s.lines.length ? s.lines.map(l => `<span style="color:${l.color}">●</span>${l.no}번`).join(' ') + (s.lines.length > 1 ? ' · <b class="pos">환승 정류장</b>' : '') : '<span class="neg">노선 없음 — 승객이 타지 못합니다</span>') +
@@ -1159,7 +1175,15 @@ function select(x) {
         if (T.maxStops && new Set(draft).size > T.maxStops) return toast(`${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`);
         draftType = k; draftPath = draft.length >= 2 ? sim.buildPath(draft, draftType) : null; select({ type: 'pick' }); });
       b.style.background = T.colors[0]; }
+  } else if (sel.type === 'lots') { const s = sel.stop, L = sim.lotsOf(s), per = 3, pages = Math.max(1, Math.ceil(L.length / per)), pg = sel.page % pages;
+    if (sel.show) { const P = L.slice(pg * per, pg * per + per), n = P.length || 1; lookAt(P.reduce((a, d) => a + d.x, 0) / n, P.reduce((a, d) => a + d.y, 0) / n + H * 0.16 / cam.z); sel.show = false; }   // bring this page's lots into view above the panel
+    for (const d of L.slice(pg * per, pg * per + per)) { const n = L.indexOf(d) + 1, v = sim.lotValue(d), kind = d.t === 'r' ? '주거' : '업무';
+      if (d.own) twiceN(`${n}. 매각<br><small>+₩${won(Math.round(v * C.LOT.SELL / 1e4) * 1e4)}</small>`, () => { const e = sim.sellLot(d); toast(e || '부동산을 팔았습니다'); saveGame(); select({ type: 'lots', stop: s, page: pg }); }).classList.add('go');
+      else btn(`${n}. ${kind} 매입<br><small>₩${won(v)}</small>`, '', () => { const e = sim.buyLot(d); toast(e || `${kind} 부동산을 샀습니다 · 임대료 하루 ₩${won(sim.lotRent(d))}`); saveGame(); select({ type: 'lots', stop: s, page: pg }); }); }
+    if (pages > 1) btn(`다음 ▸<br><small>${pg + 1}/${pages}</small>`, '', () => select({ type: 'lots', stop: s, page: pg + 1, show: true }));
+    btn('‹ 정류장', '', () => select({ type: 'stop', stop: s }));
   } else if (sel.type === 'stop') { const s = sel.stop;
+    if (sim.lotsOf(s).length) btn(`주변 부동산<br><small>${sim.lotsOf(s).filter(d => d.own).length}곳 보유</small>`, '', () => select({ type: 'lots', stop: s, page: 0, show: true }));
     twice(`정류장 삭제 (+₩${won(C.STOP_COST * C.REFUND)})`, () => { const e = sim.removeStop(s); select(null); toast(e || '정류장을 삭제했습니다'); });
   } else if (!sel.pv.err) {
     btn(`여기에 설치 ₩${won(C.STOP_COST)}`, 'go', () => { const p = sel.pv, e = sim.addStop(p.x, p.y, 6); select(null); if (e) toast(e); });
@@ -1236,7 +1260,8 @@ function infoHTML(tab) {
   }
 
   if (tab === 'money') {
-    const inc = L.fare + L.subsidy + L.refund, cost = { wage: L.wage, fuel: L.fuel, maint: L.maint, promo: L.promo, invest: L.bus + L.stop, fine: L.fine };
+    const inc = L.fare + L.subsidy + L.refund + (L.rent || 0), cost = { wage: L.wage, fuel: L.fuel, maint: L.maint, promo: L.promo, invest: L.bus + L.stop + (L.land || 0), fine: L.fine };
+    const lots = sim.lots, lotV = lots.reduce((a, d) => a + sim.lotValue(d), 0), lotP = lots.reduce((a, d) => a + d.own.paid, 0);
     const out = Object.values(cost).reduce((a, b) => a + b, 0), mx = Math.max(1, inc, out);
     const H = sim.history.slice(-7), my = Math.max(1, ...H.map(r => Math.max(r.income, r.cost))), bw = 330 / 7;
     const days = H.length ? `<svg class="dayc" viewBox="0 0 330 150"><line x1="0" y1="70" x2="330" y2="70" stroke="#5a5a66" stroke-width="1"/>
@@ -1251,7 +1276,11 @@ function infoHTML(tab) {
         <div class="hb"><span class="hl">수익</span><span class="ht"><i style="width:${inc / mx * 100}%;background:${GOOD}"></i></span><span class="hv">${won(inc)}</span></div>
         <div class="hb"><span class="hl">지출</span><span class="ht stack">${Object.entries(cost).filter(e => e[1] > 0).map(([k, v]) => `<i style="width:${v / mx * 100}%;background:${CAT[k][1]}" ${tip(`${CAT[k][0]} ₩${won(v)}`)}></i>`).join('')}</span><span class="hv">${won(out)}</span></div>
         <div class="legend grid">${Object.entries(cost).filter(e => e[1] > 0).map(([k, v]) => `<span>${dot(CAT[k][1])}${CAT[k][0]} <b>${won(v)}</b></span>`).join('')}</div>
-        ${tiles([['요금 수입', W_(L.fare)], ['시 지원금', W_(L.subsidy)], ['매각 환급', W_(L.refund)]])}</div>
+        ${tiles([['요금 수입', W_(L.fare)], ['시 지원금', W_(L.subsidy)], ['임대 수입', W_(L.rent || 0)], ['매각 대금', W_(L.refund)]])}</div>
+      <h2>부동산 <span class="dim">· 정류장을 탭해 주변 땅을 사고팝니다</span></h2><div class="card">
+        ${tiles([['보유', lots.length + '곳'], ['시세 합계', W_(lotV)], ['평가 손익', delta(lotV - lotP)], ['하루 임대료', W_(sim.rentAll())]])}
+        <div class="row" style="margin-top:8px"><div class="dim">회사 가치 (자금 + 부동산 + 차량)</div><b>${W_(sim.worth)}</b></div>
+        <div class="dim" style="margin-top:4px">정류장이 붐빌수록 주변 시세와 임대료가 며칠에 걸쳐 오릅니다. 임대료는 매일 결산 때 들어옵니다.</div></div>
       <h2>오늘 예산 집행 <span class="dim">· 세로선 = 지금 시각 (${Math.round(dayF * 100)}%)</span></h2><div class="card">
         ${bullet('wage', L.wage, nb * sim.wage)}${bullet('fuel', L.fuel, sim.buses.reduce((a, b) => a + sim.T(b.line).fuel, 0))}${bullet('maint', L.maint, nb * sim.maint)}${bullet('promo', L.promo, sim.promo)}
         <div class="dim" style="margin-top:4px">막대 끝이 세로선을 넘으면 예정보다 많이 쓴 것입니다 (수리비 등).</div></div>

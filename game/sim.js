@@ -7,6 +7,8 @@
     DAY_START_H: 5, DAY_END_H: 24,
     BUS_SPEED: 110,        // metres per real second at 1x
     BUS_CAP: 40,
+    // property: lots (100 m cells) beside your own stops can be bought; they pay rent and gain value as the stop gets busier
+    LOT: { BASE: 300000, PER_W: 40000, W_MAX: 150, HEAT: 1.0, PAX: 800, RISE: 0.2, RENT: 0.025, SELL: 0.85 },
     AWAY_SEC: 6,           // seconds an express bus spends beyond the map edge before it comes back with commuters
     DWELL: 0.5,            // seconds a bus stands at a stop
     RADIUS: 300,           // stop catchment in metres
@@ -144,7 +146,8 @@
       this.tune();
       this.nextStop = 0; this.nextLine = 0; this.byId = new Map();
       this.reqs = []; this.reqN = 0; this.reqT = 40; this.reqTick = 0; this.reqDone = 0; this.mile = 0;
-      for (const d of this.demand) d.stop = null;
+      for (const d of this.demand) { d.stop = null; d.own = null; }
+      this.endless = false;
       this.pairs = [];
     }
 
@@ -159,7 +162,7 @@
       return { fx, fy, x: fx - p.crop[0], y: fy + p.top - z - p.crop[1] };
     }
 
-    newLedger() { return { fare: 0, subsidy: 0, refund: 0, wage: 0, fuel: 0, maint: 0, promo: 0, bus: 0, stop: 0, fine: 0 }; }
+    newLedger() { return { fare: 0, subsidy: 0, refund: 0, rent: 0, wage: 0, fuel: 0, maint: 0, promo: 0, bus: 0, stop: 0, land: 0, fine: 0 }; }
     rand() { return (this.rs = (this.rs * 1664525 + 1013904223) >>> 0) / 4294967296; }
 
     // ---- management levers
@@ -317,6 +320,31 @@
       return this.snap(x, y, maxDist, true);
     }
     hwStop(ids, type) { return type !== 'red' && ids.some(id => this.stopOf(id).e.hw) ? '고속도로 정류장에는 광역버스만 설 수 있습니다' : null; }
+    // ---- property
+    lotHeat(d) { return 1 + C.LOT.HEAT * ((d.stop && d.stop.heat) || 0); }                 // a stop's heat creeps towards how busy it was yesterday
+    lotValue(d) { return Math.round((C.LOT.BASE + Math.min(d.w0, C.LOT.W_MAX) * C.LOT.PER_W) * this.lotHeat(d) / 1e4) * 1e4; }
+    lotRent(d) { return Math.round(this.lotValue(d) * C.LOT.RENT / 1e3) * 1e3; }
+    lotsOf(stop) { return this.demand.filter(d => d.stop === stop && (d.t === 'r' || d.t === 'o')).sort((a, b) => b.w0 - a.w0); }
+    get lots() { return this.demand.filter(d => d.own); }
+    rentAll() { let r = 0; for (const d of this.demand) if (d.own) r += this.lotRent(d); return r; }
+    get worth() { let v = this.money; for (const d of this.demand) if (d.own) v += this.lotValue(d); for (const b of this.buses) v += this.T(b.line).cost * C.REFUND; return v; }
+    buyLot(d) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      if (d.own) return '이미 보유한 부동산입니다';
+      if (!d.stop || (d.t !== 'r' && d.t !== 'o')) return '내 정류장 300m 안의 부동산만 살 수 있습니다';
+      const v = this.lotValue(d); if (v > this.money) return '자금이 부족합니다';
+      this.money -= v; this.dayCost += v; this.led.land += v; d.own = { paid: v, day: this.day };
+      return null;
+    }
+    sellLot(d) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      if (!d.own) return '보유하지 않은 부동산입니다';
+      const v = Math.round(this.lotValue(d) * C.LOT.SELL / 1e4) * 1e4;
+      this.money += v; this.dayIncome += v; this.led.refund += v; d.own = null;
+      return null;
+    }
+    /** keep running the company after the passenger goal has been met */
+    keepPlaying() { if (this.state !== 'win') return; this.endless = true; this.state = 'play'; }
     addStop(x, y, maxDist) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       const s = this.stopSnap(x, y, maxDist);
@@ -546,7 +574,8 @@
         history: this.history, best: this.best, xfers: this.xfers, led: this.led, gov: this.gov, hires: this.hires, wage: this.wage, maint: this.maint, promo: this.promo,
         fare: this.fare, fareReq: this.fareReq, strike: this.strike, rs: this.rs, reqN: this.reqN, reqT: this.reqT, reqDone: this.reqDone, mile: this.mile,
         reqs: this.reqs.map(q => ({ id: q.id, from: this.demand.indexOf(q.from), to: this.demand.indexOf(q.to), dist: q.dist, due: q.due, reward: q.reward })), nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
-        stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay })),
+        stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay, use: s.use || 0, useY: s.useY || 0, heat: s.heat || 0 })),
+        endless: !!this.endless, lots: this.demand.map((d, i) => d.own ? { i, paid: d.own.paid, day: d.own.day } : null).filter(Boolean),
         lines: this.lines.map(lineOut),
         buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver })) };
     }
@@ -558,7 +587,7 @@
         for (const q of o.stops) {
           const e = this.edges[q.e]; if (!e) throw 0;
           const p = this.pointOnEdge(e, q.m);
-          const st = { id: q.id, e, m: q.m, x: p.x, y: p.y, fx: p.fx, fy: p.fy, wait: new Map(), waiting: 0, lostDay: q.lostDay || 0, lines: [], G: 0, R: 0, O: 0, H: 0, names: [] };
+          const st = { id: q.id, e, m: q.m, x: p.x, y: p.y, fx: p.fx, fy: p.fy, wait: new Map(), waiting: 0, lostDay: q.lostDay || 0, use: q.use || 0, useY: q.useY || 0, heat: q.heat || 0, lines: [], G: 0, R: 0, O: 0, H: 0, names: [] };
           this.stops.push(st); this.byId.set(st.id, st);
         }
         for (const q of o.lines) {
@@ -576,6 +605,7 @@
         }
         for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue', 'reqN', 'reqT', 'reqDone', 'mile']) if (o[k] !== undefined) this[k] = o[k];
         this.led = Object.assign(this.newLedger(), this.led);
+        this.endless = !!o.endless; for (const q of o.lots || []) if (this.demand[q.i]) this.demand[q.i].own = { paid: q.paid, day: q.day };
         this.reqs = (o.reqs || []).map(q => Object.assign({}, q, { from: this.demand[q.from], to: this.demand[q.to] })).filter(q => q.from && q.to);
         const keep = this.gov.notices.slice(); this.strike = !!o.strike; this.startDay(); this.gov.notices = keep;      // weather and festival of the saved day, without repeating its notices
         this.assignDemand(); this.rebuildPairs();
@@ -698,7 +728,7 @@
       this.t += dt;
       if (this.today > this.best) this.best = this.today;
       if (C.REQ) this.stepRequests(dt);
-      if (this.today >= C.GOAL) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
+      if (!this.endless && this.today >= C.GOAL) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
       if (this.money < 0) { this.state = 'lose'; this.events.push({ type: 'lose' }); return; }
       if (this.t >= this.day * C.DAY_SEC) {
         // city review of the day: grade, subsidy or fine, complaints
@@ -727,7 +757,8 @@
         for (const b of this.buses) { if (this.rand() < this.breakP) { b.down = this.t + dt + (0.1 + 0.5 * this.rand()) * C.DAY_SEC; broke++; } else b.down = undefined; }
         if (broke) { const r = broke * C.REPAIR; this.money -= r;
           this.notice(`정비 부족으로 버스 ${broke}대 고장 — 수리비 ₩${r / 1e4}만, 오늘 운행 중 멈춥니다`, 'bad'); this.repairDue = r; }
-        for (const st of this.stops) { st.lostPrev = st.lostDay; st.lostDay = 0; }
+        for (const st of this.stops) { st.lostPrev = st.lostDay; st.lostDay = 0; st.useY = st.use || 0; st.use = 0; st.heat = (st.heat || 0) + (Math.min(1, st.useY / C.LOT.PAX) - (st.heat || 0)) * C.LOT.RISE; }
+        { const rent = this.rentAll(); if (rent) { this.money += rent; this.dayIncome += rent; this.led.rent += rent; } }
         for (const b of this.buses) b.driver.today = 0;
         this.xfersPrev = this.xfers; this.xfers = 0;
         const rec = { day: this.day, pax: this.today, income: this.dayIncome, cost: this.dayCost, lost: this.lost, led: this.led, grade: g.grade, subsidy: g.subsidy, buses: this.buses.length };
@@ -764,7 +795,7 @@
     arrive(b, back) {
       const L = b.line, n = L.stops.length, here = this.stopOf(L.stops[b.idx]), T = this.T(L);
       const off = b.pax.get(here.id);
-      if (off) { b.load -= off; b.pax.delete(here.id); }
+      if (off) { b.load -= off; b.pax.delete(here.id); here.use = (here.use || 0) + off; }
       // transfer riders get off here and queue for their second bus (no second fare)
       if (b.xfer.length) b.xfer = b.xfer.filter(g => {
         if (g.at !== here.id) return true;
@@ -796,7 +827,7 @@
         while (q && q.length && b.load < b.cap) {
           const g = q[0], take = Math.min(g.n, b.cap - b.load);
           g.n -= take; if (!g.n) q.shift();
-          here.waiting -= take; b.load += take;
+          here.waiting -= take; b.load += take; here.use = (here.use || 0) + take;
           if (g.fin !== undefined) b.xfer.push({ at: dest, fin: g.fin, n: take }); else b.pax.set(dest, (b.pax.get(dest) || 0) + take);
           L.pax += take; b.driver.pax += take; b.driver.today += take;
           const f = take * this.fare * T.fare * (g.free ? C.XFER_FARE : 1);
