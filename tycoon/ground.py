@@ -7,13 +7,16 @@ from shapely.ops import unary_union
 
 from .config import P, SEED
 
-CLASSES = ["void", "base", "school", "construction", "railyard", "park", "grass", "forest", "sand",
-           "rock", "pitch_o", "pitch_g", "plaza", "water", "path", "curb", "road_minor",
-           "road_major", "lane", "railbed", "rail", "bridge_curb", "bridge_road"]
+CLASSES = ["void", "base", "lot", "apt_ground", "school", "construction", "railyard", "park", "grass", "forest", "sand",
+           "rock", "pitch_o", "pitch_g", "plaza", "water", "path", "sidewalk", "curb", "road_minor",
+           "road_major", "lane", "lane_c", "zebra", "railbed", "rail", "bridge_curb", "bridge_road"]
+LINE_CLASSES = ("lane", "lane_c", "rail")
+EXTRA = {"lane_c": [], "street_trees": []}     # centre lines and kerb-side trees found by classify()
 C = {n: i for i, n in enumerate(CLASSES)}
 
 FLAT_COLOURS = {
-    "void": "void", "base": "ground", "school": "sand", "construction": "soil2", "railyard": "soil1",
+    "void": "void", "base": "ground", "lot": "ground2", "apt_ground": "green5", "sidewalk": "grey5",
+    "lane_c": "yellow", "zebra": "white", "school": "sand", "construction": "soil2", "railyard": "soil1",
     "park": "green4", "grass": "green4", "forest": "green1", "sand": "sand", "rock": "grey4",
     "pitch_o": "ochre", "pitch_g": "green3", "plaza": "grey5", "water": "water1", "path": "ground2",
     "curb": "grey1", "road_minor": "grey3", "road_major": "grey2", "lane": "grey2",
@@ -63,6 +66,7 @@ def classify(landuse, water, highways, railways):
     """-> {class name: [polygons]}, [tree points], [lane-mark lines], [rail lines]"""
     polys = {n: [] for n in CLASSES}
     trees, lanes, rails = [], [], []
+    majors, centre, kerb_trees = [], [], []
     for t, g, _ in landuse:
         if g.geom_type == "Point":
             if t.get("natural") == "tree":
@@ -104,10 +108,22 @@ def classify(landuse, water, highways, railways):
         elif hw in MAJOR:
             polys["bridge_curb" if br else "curb"].append(g.buffer(w / 2 + 1.6, quad_segs=3))
             polys["bridge_road" if br else "road_major"].append(g.buffer(w / 2, quad_segs=3))
+            if not br:
+                polys["sidewalk"].append(g.buffer(w / 2 + 5.5, quad_segs=3))
             if t.get("subclass") != "link":
-                lanes.append(g)
+                centre.append(g)                      # yellow centre line
+                if w >= 18:                           # dashed lane lines either side of it
+                    for off in (w / 4, -w / 4):
+                        o = g.offset_curve(off) if g.geom_type == "LineString" else None
+                        if o is not None and not o.is_empty:
+                            lanes.append(o)
+                if not br:
+                    for ln in getattr(g, "geoms", [g]):
+                        majors.append((ln, w))
         else:
             polys["bridge_road" if br else "road_minor"].append(g.buffer(w / 2, quad_segs=3))
+            if not br and hw != "service":
+                polys["sidewalk"].append(g.buffer(w / 2 + 1.6, quad_segs=2))
             if br:
                 polys["bridge_curb"].append(g.buffer(w / 2 + 1.2, quad_segs=3))
     for t, g, _ in railways:
@@ -116,7 +132,63 @@ def classify(landuse, water, highways, railways):
         if g.geom_type in ("LineString", "MultiLineString"):
             polys["railbed"].append(g.buffer(2.6, cap_style="flat", quad_segs=2))
             rails.append(g)
+    polys["zebra"] = _crosswalks(majors)
+    for ln, w in majors:                               # street trees on the pavement, both sides
+        for d in np.arange(7.0, ln.length - 7.0, 13.0):
+            p, q = ln.interpolate(d), ln.interpolate(d + 1.0)
+            tx, ty = q.x - p.x, q.y - p.y
+            n = np.hypot(tx, ty) or 1.0
+            for sgn in (1, -1):
+                kerb_trees.append((p.x - ty / n * sgn * (w / 2 + 3.6), p.y + tx / n * sgn * (w / 2 + 3.6)))
+    EXTRA["lane_c"], EXTRA["street_trees"] = centre, kerb_trees
     return polys, trees, lanes, rails
+
+
+def _crosswalks(majors):
+    """Zebra crossings on every arm of a junction of main roads (3 or more arms)."""
+    from shapely.geometry import Polygon
+    if not majors:
+        return []
+    geoms = np.asarray([g for g, _ in majors], dtype=object)
+    tree, done = shapely.STRtree(geoms), []
+    a, b = tree.query(geoms, predicate="intersects")
+    at = {}
+    for i, j in zip(a, b):
+        if i >= j:
+            continue
+        x = geoms[i].intersection(geoms[j])
+        for p in getattr(x, "geoms", [x]):
+            if p.geom_type == "Point":
+                at.setdefault((round(p.x / 3), round(p.y / 3)), {}).update({i: p, j: p})
+    out = []
+    for lines in at.values():
+        arms, wmax = 0, max(majors[i][1] for i in lines)
+        for i, p in lines.items():
+            s = geoms[i].project(p)
+            arms += 1 if s < 1.5 or s > geoms[i].length - 1.5 else 2
+        if arms < 3:
+            continue
+        for i, p in lines.items():
+            g, w = majors[i]
+            s = g.project(p)
+            for sgn in (1, -1):
+                t = s + sgn * (wmax / 2 + 5.0)
+                if not 0.5 < t < g.length - 0.5:
+                    continue
+                c, q = g.interpolate(t), g.interpolate(t + 0.5)
+                near = tree.query(c.buffer(25.0))                      # not inside the junction itself
+                if any(k != i and geoms[k].distance(c) < majors[k][1] / 2 + 2.0 for k in near):
+                    continue
+                if any(c.distance(o) < 14.0 for o in done):
+                    continue
+                done.append(c)
+                ux, uy = q.x - c.x, q.y - c.y
+                n = np.hypot(ux, uy) or 1.0
+                ux, uy = ux / n, uy / n
+                hw_, th = w / 2, 1.8
+                out.append(Polygon([(c.x - uy * hw_ - ux * th, c.y + ux * hw_ - uy * th), (c.x + uy * hw_ - ux * th, c.y - ux * hw_ - uy * th),
+                                    (c.x + uy * hw_ + ux * th, c.y - ux * hw_ + uy * th), (c.x - uy * hw_ + ux * th, c.y + ux * hw_ + uy * th)]))
+    return out
 
 
 def _draw_poly(draw, view, geom, fill):
@@ -144,12 +216,12 @@ def rasterise(view, polys, lanes, rails):
     inside = np.asarray(mask) > 0
     cls[inside] = C["base"]
     for name in CLASSES[2:]:
-        if name in ("lane", "rail"):
-            lines = lanes if name == "lane" else rails
+        if name in LINE_CLASSES:
+            lines = lanes if name == "lane" else rails if name == "rail" else (EXTRA["lane_c"] if lanes else [])
             layer = Image.new("L", (W, H), 0)
             _draw_lines(ImageDraw.Draw(layer), view, lines, 1)
             m = np.asarray(layer) > 0
-            if name == "lane":                      # keep marks on plain road surface only
+            if name != "rail":                      # keep marks on plain road surface only
                 m &= cls == C["road_major"]
             cls[m] = C[name]
             continue
@@ -158,7 +230,10 @@ def rasterise(view, polys, lanes, rails):
         geom = unary_union(shapely.make_valid(np.asarray(polys[name], dtype=object)))
         layer = Image.new("L", (W, H), 0)
         _draw_poly(ImageDraw.Draw(layer), view, geom, 1)
-        cls[np.asarray(layer) > 0] = C[name]
+        m = np.asarray(layer) > 0
+        if name == "zebra":
+            m = m & np.isin(cls, [C["road_major"], C["lane"], C["lane_c"]]) if lanes else np.zeros_like(m)
+        cls[m] = C[name]
     cls[~inside] = 0
     return cls
 
@@ -198,8 +273,27 @@ def colourise(cls, textured, view=None, trees=()):
         shadow[2:, 2:] |= top[:-2, :-2]
         return top[:H, :W], crown[:H, :W], shadow[:H, :W] & ~crown[:H, :W]
 
-    # base paving: sparse specks
-    put(is_("base") & (noise < 0.05), "ground2")
+    # open land: bare earth with grassy patches; built-up lots: paving; apartment grounds: lawn and trees
+    from scipy import ndimage
+    low = ndimage.gaussian_filter(rng.random((H // 2 + 1, W // 2 + 1), dtype=np.float32), (4, 8))      # soft organic patches
+    low = np.kron(low, np.ones((2, 2), np.float32))[:H, :W]
+    q = np.quantile(low[::7, ::7], [0.12, 0.38, 0.9])
+    low = np.select([low < q[0], low < q[1], low > q[2]], [0.0, 0.2, 1.0], 0.5).astype(np.float32)
+    base = is_("base")
+    put(base & (noise < 0.05), "ground2")
+    put(base & (low < 0.38) & ((xx + yy) % 2 == 0), "green5")
+    put(base & (low < 0.12) & (noise < 0.5), "green4")
+    put(base & (low > 0.9) & (noise < 0.3), "sand")
+    put(is_("lot") & (noise < 0.10), "grey4")
+    put(is_("lot") & (noise > 0.95), "ground")
+    apt = is_("apt_ground")
+    put(apt & (noise < 0.30), "green4")
+    put(apt & (noise > 0.93), "ground")
+    top, crown, shadow = tree_layer(8, 6, 0.30)
+    put(apt & shadow, "green3")
+    put(apt & crown, "green2")
+    put(apt & top, "green3")
+    put(is_("sidewalk") & ((xx + 2 * yy) % 5 == 0), "grey4")
     put(is_("school") & (noise < 0.06), "ochre")
     put(is_("construction") & (noise < 0.25), "ochre")
     put(is_("railyard") & (noise < 0.22), "soil2")
@@ -239,14 +333,18 @@ def colourise(cls, textured, view=None, trees=()):
     put(is_("road_minor") & (noise < 0.03), "grey4")
     put(is_("bridge_road") & (noise < 0.03), "grey3")
     put(is_("lane") & ((xx // 3) % 2 == 0), "white")
+    put(is_("lane") & ((xx // 3) % 2 == 1), "grey2")
+    put(is_("zebra") & ((xx // 2) % 2 == 0), "grey2")
     put(is_("rail") & ((xx + yy) % 3 == 0), "grey1")
     put(is_("path") & (noise < 0.15), "sand")
-    # individually mapped trees (street trees): 3x3 sprites
-    if view is not None and len(trees):
-        p = np.rint(view.ground(np.asarray(trees))).astype(int)
+    # individually mapped trees and kerb-side trees: 3x3 sprites
+    for pts, only in ((trees, None), (EXTRA["street_trees"], "sidewalk")):
+        if view is None or not len(pts):
+            continue
+        p = np.rint(view.ground(np.asarray(pts))).astype(int)
         ok = (p[:, 0] > 2) & (p[:, 0] < W - 3) & (p[:, 1] > 3) & (p[:, 1] < H - 2)
         x, y = p[ok, 0], p[ok, 1]
-        ok = cls[y, x] != 0
+        ok = cls[y, x] != 0 if only is None else cls[y, x] == C[only]
         x, y = x[ok], y[ok]
         for dx, dy, name in [(1, 1, "green0"), (2, 0, "green0"), (-1, 0, "green2"), (0, 0, "green2"), (1, 0, "green2"),
                              (-1, -1, "green2"), (0, -1, "green2"), (1, -1, "green2"), (0, -2, "green2"),

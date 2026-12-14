@@ -10,7 +10,12 @@ OUT = ROOT / "out"
 CITIES = {
     "junggu":   (37.540, 37.575, 126.960, 127.030),   # Jung-gu, Seoul plus margin
     "gyeongju": (35.822, 35.872, 129.185, 129.240),   # Gyeongju city centre: old town, tumuli, Hwangseong-dong
+    "sejong":   (36.462, 36.532, 127.228, 127.332),   # Sejong new town: the whole ring around the central park
+    "dongtan":  (37.155, 37.230, 127.040, 127.140),   # Dongtan 1 + 2, Samsung Hwaseong campus, lake park
+    "geomdan":  (37.560, 37.630, 126.640, 126.745),   # Geomdan new town + old Geomdan, out to Gyeyang station
+    "songdo":   (37.350, 37.420, 126.600, 126.700),   # Songdo international city on reclaimed land
 }
+CITY_SCALE = {"sejong": 0.8, "dongtan": 0.8, "geomdan": 0.8, "songdo": 0.8}    # px per metre; larger areas are drawn smaller to keep the image manageable
 import os
 CITY = os.environ.get("TYCOON_CITY", "junggu")
 LAT0, LAT1, LON0, LON1 = CITIES[CITY]
@@ -67,5 +72,20 @@ PALETTE = {
     "orange2":   (244, 180, 80),
     "yellow":    (244, 216, 64),
     "teal":      (60, 150, 140),
+    # apartment paint and roof-top colours
+    "apricot1":  (238, 202, 170),
+    "apricot0":  (206, 164, 132),
+    "mint1":     (198, 222, 190),
+    "mint0":     (156, 186, 152),
+    "cream1":    (242, 232, 202),
+    "navy":      (46, 60, 100),
+    "brown":     (122, 84, 66),
+    "wine":      (138, 52, 68),
+    "rgreen1":   (92, 160, 120),
+    "rgreen0":   (62, 122, 92),
+    "shade":     (150, 143, 130),      # paving in a building's shadow
 }
 P = PALETTE
+
+if CITY in CITY_SCALE:
+    SCALE = ZS = CITY_SCALE[CITY]

@@ -128,7 +128,7 @@
   #nameIn { flex: 1; min-width: 0; height: 50px; border: 3px solid #4a4a55; border-radius: 10px; background: #2b2b33; color: #fff; font-size: 20px; font-weight: 800; text-align: center;
     -webkit-user-select: text; user-select: text; outline: none; } #nameIn:focus { border-color: #f4d840; }
   #nameRow b { font-size: 18px; white-space: nowrap; }
-  #cityRow { display: flex; gap: 8px; }
+  #cityRow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #cityRow button { flex: 1; min-width: 0; padding: 8px 4px; border: 3px solid #4a4a55; border-radius: 10px; background: #2b2b33; color: #fff; font-size: 15px; font-weight: 800; line-height: 1.3; }
   #cityRow button small { display: block; font-size: 10px; font-weight: 500; color: #b4b4bc; }
   #cityRow button.on { border-color: #f4d840; } #cityRow button:disabled { opacity: .45; }
@@ -136,6 +136,14 @@
   #startB { height: 56px; border: 0; border-radius: 10px; background: #f4d840; color: #15151c; font-size: 18px; font-weight: 800; }
   #startB:disabled { opacity: .4; }
   #boss { font-size: 10px; font-weight: 500; color: #b4b4bc; display: block; overflow: hidden; text-overflow: ellipsis; }
+  #mini { position: fixed; inset: auto; right: 8px; left: auto; bottom: auto; top: calc(118px + env(safe-area-inset-top)); width: 124px; height: auto; z-index: 3; border: 2px solid #4a4a55; border-radius: 8px; background: #15151c; display: none; image-rendering: pixelated; }
+  #miniBig { position: fixed; inset: 0; z-index: 6; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(12,12,18,.92); padding: 12px; }
+  #miniBig canvas { position: static; inset: auto; height: auto; width: 100%; max-width: 720px; touch-action: manipulation; border: 2px solid #4a4a55; border-radius: 8px; image-rendering: pixelated; }
+  #miniBig .lg { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: center; font-size: 13px; font-weight: 600; }
+  #miniBig .lg i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  #miniBig .lg small { color: #b4b4bc; font-weight: 500; margin-left: 3px; }
+  #miniBig p { margin: 0; font-size: 12px; color: #b4b4bc; text-align: center; }
+  #miniBig button { padding: 10px 28px; border: 0; border-radius: 10px; background: #2b2b33; color: #fff; font-size: 15px; font-weight: 700; }
   #over { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
   #over div { background: #2b2b33; border: 3px solid #f4d840; border-radius: 12px; padding: 20px; margin: 20px; text-align: center; max-width: 340px; }
   #over h1 { margin: 0 0 8px; font-size: 24px; }
@@ -153,6 +161,8 @@
   <button id="speed">1x</button>
 </div>
 <div id="hint">불러오는 중…</div>
+<canvas id="mini"></canvas>
+<div id="miniBig"><b id="miniT"></b><canvas id="miniC"></canvas><div class="lg" id="miniL"></div><p>지도를 탭하면 그곳으로 이동합니다 · 흰 테두리가 지금 화면</p><button id="miniX">닫기</button></div>
 <div id="toast"></div>
 <div id="chips"></div>
 <div id="panel"><div id="pInfo"></div><div id="pBtns"></div></div>
@@ -195,15 +205,30 @@ const won = n => n >= 1e8 ? (n / 1e8).toFixed(2) + '억' : Math.round(n / 1e4).t
 const CITIES = {
   gyeongju: { name: '경주', tag: '1단계 · 지방 소도시', base: 'cities/gyeongju/', start: [129.2105, 35.8420], goal: 1500, money: 3000000,
               gov: '경주시', types: ['blue'], levers: false, gates: [], intro: '터미널·시장·관광지를 이어 보세요.' },
-  junggu:   { name: '서울 중구', tag: '2단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 3000, money: 3000000,
-              gov: '서울시', types: ['blue', 'green', 'red'], levers: true, gates: BusSim.C.GATES, needs: 'gyeongju', intro: '간선·지선·광역과 환승, 임금·예산·요금까지 모두 열립니다.' },
+  sejong:   { name: '세종', tag: '2단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 2000, money: 4000000,
+              gov: '세종시', types: ['blue', 'green'], levers: false, needs: 'gyeongju', tune: { BUS_SPEED: 160 }, gates: [],
+              intro: '넓은 계획도시입니다. 도로가 뻥 뚫려 버스가 빠르고, 초록 지선버스가 열립니다.' },
+  dongtan:  { name: '동탄', tag: '3단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2500, money: 6000000,
+              gov: '화성시', types: ['blue', 'green', 'red'], levers: false, needs: 'sejong', tune: { BUS_SPEED: 175 },
+              gates: [['서울 강남 방면', 127.0880, 37.2290], ['수원 영통 방면', 127.0600, 37.2290], ['병점역 방면', 127.0410, 37.2070], ['오산 방면', 127.0750, 37.1560], ['용인 기흥 방면', 127.1380, 37.2200]],
+              intro: '서울·수원으로 출퇴근하는 도시입니다. 빨강 광역버스가 열립니다. 지도 가장자리 ■ 관문과 동탄역·삼성을 이어 보세요.' },
+  geomdan:  { name: '검단', tag: '4단계 · 자라는 신도시', base: 'cities/geomdan/', start: [126.7000, 37.5960], goal: 2700, money: 6000000,
+              gov: '인천 서구', types: ['blue', 'green', 'red'], levers: false, needs: 'dongtan', tune: { BUS_SPEED: 175, GROW: [0.6, 0.1, 1.3] },
+              gates: [['서울 강서 방면', 126.7440, 37.5680], ['김포 방면', 126.7000, 37.6290], ['청라·서구청 방면', 126.6700, 37.5610], ['검단산단·강화 방면', 126.6410, 37.6000], ['계양·부평 방면', 126.7300, 37.5610]],
+              intro: '아직 입주 중인 도시입니다. 첫날 승객은 적지만 매일 10%씩 늘어납니다. 미리 깔아 두세요.' },
+  songdo:   { name: '송도', tag: '5단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2800, money: 5000000,
+              gov: '인천 연수구', types: ['blue', 'green', 'red'], levers: true, needs: 'geomdan', tune: { BUS_SPEED: 150, GROW: [0.7, 0, 0.7] },
+              gates: [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120]],
+              intro: '바다를 메운 격자 도시입니다. 임금·예산·요금 조절이 열립니다.' },
+  junggu:   { name: '서울 중구', tag: '6단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 3000, money: 3000000,
+              gov: '서울시', types: ['blue', 'green', 'red'], levers: true, gates: BusSim.C.GATES, needs: 'songdo', intro: '마지막 무대입니다. 좁은 도심에서 하루 3,000명에 도전하세요.' },
 };
 const QS = new URLSearchParams(location.search), store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const cleared = store.get('cleared', []);
 const open_ = k => !CITIES[k].needs || cleared.includes(CITIES[k].needs) || QS.has('unlock');
 let CITY = [QS.get('city'), store.get('city', null), 'gyeongju'].find(k => CITIES[k] && open_(k));
 const CONF = CITIES[CITY];
-Object.assign(BusSim.C, { GOAL: CONF.goal, START_MONEY: CONF.money, GATES: CONF.gates });
+Object.assign(BusSim.C, { GOAL: CONF.goal, START_MONEY: CONF.money, GATES: CONF.gates }, CONF.tune || {});
 document.title = CONF.name + ' 버스 타이쿤';
 $('bootSub').textContent = CONF.name + ' — ' + CONF.tag;
 for (const [k, c] of Object.entries(CITIES)) { const b = document.createElement('button'); b.type = 'button'; b.className = k === CITY ? 'on' : ''; b.disabled = !open_(k);
@@ -237,7 +262,7 @@ Promise.all(['projection', 'roads', 'demand'].map(n => fetch(CONF.base + 'data/'
   sim = new BusSim.Sim(roads, demand, proj);
   window.sim = sim;
   tiles = proj.tiles.levels.map(() => new Map());
-  loadOcclusion();
+  loadOcclusion(); loadMini();
   // the whole map at its coarsest level, so the first view is never blank
   const far = proj.tiles.levels.length - 1, FL = proj.tiles.levels[far]; let left = FL.nx * FL.ny; boot.total = 4 + left;
   const one = () => { boot.step('지도 그림 불러오는 중…'); if (--left === 0) setTimeout(() => boot.step('건물 높이 불러오는 중…'), 0); };
@@ -340,6 +365,105 @@ function busSprite(color, ang) {
   for (let k = 3; k < d.length; k += 4) d[k] = d[k] > 110 ? 255 : 0;
   g.putImageData(im, 0, 0);
   return busSprites[key] = c;
+}
+
+// ---- background traffic: decoration only, it never slows a bus down
+const CAR = { S: 20, L: 9, Wd: 4.4, Ht: 3.6, MAX: 180, MINZ: 0.35,
+  COLS: ['#f4f4f0', '#f4f4f0', '#f4f4f0', '#d6d6dc', '#b4b4bc', '#b4b4bc', '#6c6c78', '#4a4a55', '#2b2b33', '#2b2b33', '#28589f', '#c03a2c', '#e88a2c', '#e88a2c', '#f4d840'] };
+const carSprites = {}, cars = [];
+let carT = 0;
+function carSprite(color, ang) {
+  const N = 16, i = ((Math.round(ang / (2 * Math.PI) * N) % N) + N) % N, key = color + i;
+  if (carSprites[key]) return carSprites[key];
+  const c = document.createElement('canvas'); c.width = c.height = CAR.S;
+  const g = c.getContext('2d'), a = i / N * 2 * Math.PI, ky = proj.ky, o = CAR.S / 2;
+  const fx = Math.cos(a), fy = Math.sin(a) * ky, sx = -Math.sin(a), sy = Math.cos(a) * ky;
+  const P = (u, v, z) => [o + u * CAR.L / 2 * fx + v * CAR.Wd / 2 * sx, o + 2 + u * CAR.L / 2 * fy + v * CAR.Wd / 2 * sy - z * CAR.Ht];
+  const quad = (col, ...p) => { g.fillStyle = col; g.beginPath(); p.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); };
+  const box = (u0, u1, z0, z1, wall, top) => {
+    if (sy > 0.01) quad(wall, P(u0, 1, z0), P(u1, 1, z0), P(u1, 1, z1), P(u0, 1, z1)); else if (sy < -0.01) quad(wall, P(u0, -1, z0), P(u1, -1, z0), P(u1, -1, z1), P(u0, -1, z1));
+    if (fy > 0.01) quad(wall, P(u1, -1, z0), P(u1, 1, z0), P(u1, 1, z1), P(u1, -1, z1)); else if (fy < -0.01) quad(wall, P(u0, -1, z0), P(u0, 1, z0), P(u0, 1, z1), P(u0, -1, z1));
+    quad(top, P(u0, -1, z1), P(u1, -1, z1), P(u1, 1, z1), P(u0, 1, z1)); };
+  quad('#1c1c24', P(-1.15, -1.3, 0), P(1.15, -1.3, 0), P(1.15, 1.3, 0), P(-1.15, 1.3, 0));
+  box(-1, 1, 0.1, 0.55, color, color);                                   // body
+  box(-0.6, 0.3, 0.55, 1, '#15151c', color);                             // cabin: dark glass, painted roof
+  if (color === '#e88a2c') quad('#f4f4f0', P(-0.25, -0.4, 1.15), P(-0.05, -0.4, 1.15), P(-0.05, 0.4, 1.15), P(-0.25, 0.4, 1.15));   // taxi sign
+  const im = g.getImageData(0, 0, CAR.S, CAR.S), d = im.data;
+  for (let k = 3; k < d.length; k += 4) d[k] = d[k] > 110 ? 255 : 0;
+  g.putImageData(im, 0, 0);
+  return carSprites[key] = c;
+}
+function carPlace(c) {
+  const e = c.e, cm = e.cm; let k = 1; while (k < cm.length - 1 && cm[k] < c.d) k++;
+  const f = (c.d - cm[k - 1]) / ((cm[k] - cm[k - 1]) || 1), dfx = (e.fx[k] - e.fx[k - 1]) * c.dir, dfy = (e.fy[k] - e.fy[k - 1]) * c.dir;
+  const gx = dfx * sim.mx, gy = dfy * sim.my, n = Math.hypot(gx, gy) || 1, off = 2.6 / sim.mx;                     // keep right, 2.6 m from the centre line
+  c.x = e.x[k - 1] + (e.x[k] - e.x[k - 1]) * f - gy / n * off; c.y = e.y[k - 1] + (e.y[k] - e.y[k - 1]) * f + gx / n * off * proj.ky;
+  c.fy = e.fy[k - 1] + (e.fy[k] - e.fy[k - 1]) * f; c.ang = Math.atan2(gy, gx);
+}
+function carsUpdate(real, dt) {
+  if (cam.z < CAR.MINZ || !sim) { cars.length = 0; return; }
+  if ((carT -= real) <= 0) {                                              // twice a second: keep the visible roads populated
+    carT = 0.5;
+    const m = 160, x0 = cam.x - m, y0 = cam.y - m, x1 = cam.x + W / cam.z + m, y1 = cam.y + H / cam.z + m, near = [];
+    let wsum = 0;
+    for (const e of sim.edges) if (!e.tun && e.x1 > x0 && e.x0 < x1 && e.y1 > y0 && e.y0 < y1 && e.len > 15) { near.push(e); wsum += e.len * (e.major ? 1 : 0.25); }
+    for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i]; if (c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1) cars.splice(i, 1); }
+    const want = Math.min(CAR.MAX, wsum / 90 | 0);
+    for (let tries = 0; cars.length < want && near.length && tries < 400; tries++) {
+      const e = near[Math.random() * near.length | 0]; if (!e.major && Math.random() > 0.25) continue;
+      const c = { e, d: Math.random() * e.len, dir: Math.random() < 0.5 ? 1 : -1, sp: 70 + Math.random() * 50, col: CAR.COLS[Math.random() * CAR.COLS.length | 0] };
+      carPlace(c); cars.push(c);
+    }
+  }
+  if (!dt) return;
+  for (const c of cars) {
+    c.d += c.dir * c.sp * dt;
+    for (let hop = 0; hop < 3 && (c.d < 0 || c.d > c.e.len); hop++) {      // at a junction: pick another road, main roads preferred
+      const over = c.d < 0 ? -c.d : c.d - c.e.len, ni = c.d < 0 ? c.e.a : c.e.b, opts = sim.nodes[ni].adj.filter(e => e !== c.e && !e.tun);
+      if (!opts.length) { c.dir = -c.dir; c.d = c.d < 0 ? over : c.e.len - over; continue; }
+      const major = opts.filter(e => e.major), ne = major.length && Math.random() < 0.8 ? major[Math.random() * major.length | 0] : opts[Math.random() * opts.length | 0];
+      c.e = ne; c.dir = ne.a === ni ? 1 : -1; c.d = c.dir > 0 ? Math.min(over, ne.len) : Math.max(0, ne.len - over);
+    }
+    carPlace(c);
+  }
+}
+function drawCars() {
+  if (cam.z < CAR.MINZ) return;
+  ctx.imageSmoothingEnabled = false;
+  const S = CAR.S, x0 = cam.x - S, y0 = cam.y - S, x1 = cam.x + W / cam.z + S, y1 = cam.y + H / cam.z + S;
+  cars.sort((a, b) => a.fy - b.fy);
+  for (const c of cars) { if (c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1 || hidden(c.x, c.y - 1, c.fy)) continue;
+    ctx.drawImage(carSprite(c.col, c.ang), c.x - S / 2, c.y - S / 2 - 2); }
+}
+
+// ---- mini map: land use of every building, lines, stops and the current view
+const MINI = { img: null, t: 0, big: false,
+  CATS: [['res', '주거', '#d28e05'], ['com', '상업·업무', '#e24d8b'], ['edu', '교육', '#338ced'], ['pub', '공공', '#9887ef'], ['ind', '산업', '#e76624'], ['etc', '기타', '#8e8e9a']] };
+function loadMini() {
+  const m = proj.minimap; if (!m) return;
+  const im = new Image();
+  im.onload = () => { MINI.img = im; for (const id of ['mini', 'miniC']) { $(id).width = m.w; $(id).height = m.h; } $('mini').style.display = 'block'; drawMini(); };
+  im.src = CONF.base + m.file;
+  const tot = Object.values(m.counts).reduce((a, b) => a + b, 0) || 1;
+  $('miniL').innerHTML = MINI.CATS.filter(c => m.counts[c[0]]).map(c => `<span><i style="background:${c[2]}"></i>${c[1]}<small>${Math.round(m.counts[c[0]] / tot * 100)}%</small></span>`).join('');
+  $('miniT').textContent = CONF.name + ' 용도 지도';
+  $('mini').addEventListener('click', () => { MINI.big = true; $('miniBig').style.display = 'flex'; drawMini(); });
+  $('miniX').addEventListener('click', () => { MINI.big = false; $('miniBig').style.display = 'none'; });
+  $('miniC').addEventListener('click', e => { const r = $('miniC').getBoundingClientRect(), k = m.w / r.width / m.scale;
+    cam.x = (e.clientX - r.left) * k - W / cam.z / 2; cam.y = (e.clientY - r.top) * k - H / cam.z / 2; MINI.big = false; $('miniBig').style.display = 'none'; });
+}
+function drawMini() {
+  const m = proj.minimap; if (!MINI.img) return;
+  const cvs = $(MINI.big ? 'miniC' : 'mini'), g = cvs.getContext('2d'), k = m.scale, big = MINI.big;
+  g.imageSmoothingEnabled = false; g.drawImage(MINI.img, 0, 0);
+  if (sim) {
+    g.lineJoin = 'round';
+    for (const l of sim.lines) { const p = l.path.pts || l.path; if (!p || !p.length) continue;
+      g.beginPath(); for (let i = 0; i < p.length; i += 2) { const q = p[i]; i ? g.lineTo(q.x * k, q.y * k) : g.moveTo(q.x * k, q.y * k); }
+      g.strokeStyle = '#15151c'; g.lineWidth = big ? 5 : 7; g.stroke(); g.strokeStyle = l.color; g.lineWidth = big ? 3 : 4; g.stroke(); }
+    for (const s of sim.stops) { g.beginPath(); g.arc(s.x * k, s.y * k, big ? 4 : 6, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#15151c'; g.lineWidth = 1.5; g.stroke(); }
+  }
+  g.strokeStyle = '#fff'; g.lineWidth = big ? 2 : 5; g.strokeRect(cam.x * k, cam.y * k, W / cam.z * k, H / cam.z * k);
 }
 
 // ---- occlusion by buildings (depth mask exported by the renderer)
@@ -466,6 +590,8 @@ function draw() {
   if (selLine && selLine !== editing) pathStroke(selLine.path, selLine.color, 8);
   if (draftPath) pathStroke(draftPath, editing ? '#f4f4f0' : sim.C.TYPES[draftType].colors[1], 4);
 
+  drawCars();
+
   for (const s of sim.stops) {
     if (!vis(s.x, s.y, 60)) continue;
     const sel = draft.includes(s.id), r = (sel ? 8 : 6) * px, picked = window.sel && window.sel.stop === s;
@@ -526,7 +652,7 @@ function hud() {
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
     if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost;
-      toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : ''), 5000); }
+      toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
       $('overT').textContent = ev.type === 'win' ? '🎉 클리어!' : '💸 파산';
       const who = boss + ' 사장님, ';
@@ -608,7 +734,7 @@ function infoHTML(tab) {
   const C = sim.C, L = sim.led, nb = sim.buses.length, dayF = (sim.t % C.DAY_SEC) / C.DAY_SEC;
   const INK2 = '#b4b4bc', GOOD = '#0aac23', BAD = '#eb6263';
   const CAT = { wage: ['임금', '#338ced'], fuel: ['연료', '#e76624'], maint: ['정비', '#00a888'], promo: ['홍보', '#d28e05'], invest: ['투자', '#e24d8b'], fine: ['과징금', '#9887ef'] };
-  const step = (act, label, d) => !CONF.levers ? `<div class="lock">🔒 <b>${label}</b> — 다음 도시에서 조절할 수 있습니다</div>` : `<div class="step"><button data-act="${act}" data-d="${-d}">−</button><b>${label}</b><button data-act="${act}" data-d="${d}">+</button></div>`;
+  const step = (act, label, d) => !CONF.levers ? `<div class="lock">🔒 <b>${label}</b> — 송도에서 조절할 수 있습니다</div>` : `<div class="step"><button data-act="${act}" data-d="${-d}">−</button><b>${label}</b><button data-act="${act}" data-d="${d}">+</button></div>`;
   const pct = f => (f >= 1 ? '+' : '−') + Math.abs(Math.round((f - 1) * 100)) + '%';
   const tip = t => `data-tip="${t}"`;
   const dot = c => `<i class="sw" style="background:${c}"></i>`;
@@ -832,7 +958,10 @@ cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clie
 // ---------------------------------------------------------------- main loop
 function frame(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t;
-  if (!window.PAUSED && !infoTab && started) sim.update(dt * speed);
+  const run = !window.PAUSED && !infoTab && started;
+  if (run) sim.update(dt * speed);
+  if (sim) carsUpdate(dt, run ? dt * speed : 0);
+  if (t - MINI.t > 250) { MINI.t = t; drawMini(); }
   const iw = proj.image[0], ih = proj.image[1];
   cam.x = Math.max(-W / cam.z * 0.5, Math.min(iw - W / cam.z * 0.5, cam.x));
   cam.y = Math.max(-H / cam.z * 0.5, Math.min(ih - H / cam.z * 0.5, cam.y));

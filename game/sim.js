@@ -41,6 +41,7 @@
     },
     RED_LOCAL: 0.3,        // share of ordinary in-town riders willing to pay the express fare when red is their only bus
     XFER: 0.5,             // a trip that needs one transfer attracts this share of a direct trip's riders
+    GROW: null,            // a city still filling up: [demand share on day 1, added per day, ceiling]
     GATE_W: 450,           // commuters waiting outside the map at each gateway (red lines only)
     GATES: [['서대문 방면', 126.9608, 37.5655], ['마포 방면', 126.9612, 37.5495], ['용산 방면', 126.9725, 37.5412], ['한남 방면', 127.0050, 37.5412],
             ['왕십리 방면', 127.0288, 37.5610], ['혜화 방면', 127.0015, 37.5742], ['광화문 방면', 126.9770, 37.5742]],
@@ -132,7 +133,8 @@
       this.patienceF = lerp(C.MAINT_PATIENCE, this.maint);
       this.promoF = 1 + C.PROMO_GAIN * (1 - Math.pow(0.5, this.promo / C.PROMO_HALF));
       this.fareF = Math.pow(C.FARE / this.fare, C.FARE_ELAST);
-      this.demandF = this.promoF * this.fareF;
+      this.growF = C.GROW ? Math.min(C.GROW[2], C.GROW[0] + C.GROW[1] * (this.day - 1)) : 1;
+      this.demandF = this.promoF * this.fareF * this.growF;
       if (this.wage > C.STRIKE_WAGE && this.strike) { this.strike = false; this.notice('임금 인상으로 파업이 끝났습니다', 'good'); }
     }
     T(line) { return C.TYPES[line.type]; }
@@ -498,7 +500,8 @@
         if (this.repairDue) { this.led.maint += this.repairDue; this.pendingCost = this.repairDue; this.repairDue = 0; }
         this.history.push(rec); this.events.push({ type: 'day', rec });
         for (const l of this.lines) { l.last = { pax: l.pax, net: l.income - l.cost }; l.pax = l.income = l.cost = 0; }
-        this.day++; this.today = 0; this.dayIncome = 0; this.dayCost = this.pendingCost || 0; this.pendingCost = 0; this.lost = 0;
+        this.day++; if (C.GROW) { const g = this.growF; this.tune(); if (this.growF > g) this.notice(`새 아파트 입주로 승객 수요가 늘었습니다 (입주율 ${Math.round(this.growF * 100)}%)`, 'good'); }
+        this.today = 0; this.dayIncome = 0; this.dayCost = this.pendingCost || 0; this.pendingCost = 0; this.lost = 0;
       }
     }
 

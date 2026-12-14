@@ -21,7 +21,32 @@ HOUSE_ROOFS = [  # (dark half, lit half, edge)
     ("red1", "red2", "red0"), ("red1", "red2", "red0"),
     ("orange1", "orange2", "red1"), ("orange1", "orange2", "soil1"),
     ("water1", "water2", "glass1"), ("water1", "water2", "glass1"), ("water0", "water1", "glass0"),
+    ("rgreen0", "rgreen1", "green0"), ("grey2", "grey3", "grey1"), ("brown", "soil2", "soil0"),
 ]
+# Korean apartment paint. One scheme per complex: body wall, base (lowest floors), cap (top floor),
+# accent (vertical band on the windowless side wall). All pairs are (lit, dark).
+APT_SCHEMES = {
+    "ivory":   dict(wall=("cream1", "ground"), accent=("soil2", "soil1"), cap=None, base=("ground2", "grey3"), roof="grey4"),            # 70-80s public housing
+    "apricot": dict(wall=("apricot1", "apricot0"), accent=("soil2", "soil1"), cap=("red2", "red1"), base=("soil2", "soil1"), roof="grey4"),     # 90s pastel
+    "mint":    dict(wall=("mint1", "mint0"), accent=("rgreen1", "rgreen0"), cap=("rgreen1", "rgreen0"), base=("rgreen1", "rgreen0"), roof="grey4"),
+    "navy":    dict(wall=("ground", "ground2"), accent=("navy", "glass0"), cap=("navy", "glass0"), base=("grey2", "grey1"), roof="grey4"),   # 2000s brand look
+    "wine":    dict(wall=("sand", "ochre"), accent=("wine", "red0"), cap=("wine", "red0"), base=("soil2", "soil1"), roof="grey4"),
+    "teal":    dict(wall=("grey4", "grey3"), accent=("teal", "rgreen0"), cap=("teal", "rgreen0"), base=("grey2", "grey1"), roof="grey5"),
+    "grey":    dict(wall=("grey4", "grey3"), accent=("grey1", "outline"), cap=("grey1", "outline"), base=("grey2", "grey1"), roof="grey5"),     # 2010s
+    "warm":    dict(wall=("apricot0", "soil2"), accent=("brown", "soil0"), cap=("brown", "soil0"), base=("brown", "soil0"), roof="grey4"),
+    "orange":  dict(wall=("ground", "ground2"), accent=("orange1", "soil2"), cap=("grey2", "grey1"), base=("grey2", "grey1"), roof="grey4"),
+}
+APT_BY_ERA = {"old": ["ivory", "ivory", "apricot", "mint"], "mid": ["apricot", "mint", "apricot", "navy", "wine", "teal", "ivory"],
+              "new": ["navy", "grey", "warm", "teal", "wine", "orange", "grey", "warm"]}
+SIGNS = ["red1", "orange1", "yellow", "teal", "water1", "green3", "wine", "white"]
+ROOF_PAINT = ("rgreen1", "rgreen0")       # green waterproofing paint on flat roofs
+
+
+def apt_scheme(c, h):
+    """Same paint for every block of a complex: complexes are approximated by a 260 m grid."""
+    era = "old" if h < 20 else "mid" if h < 62 else "new"
+    k = zlib.crc32(f"{int(c.x // 260)}:{int(c.y // 260)}:{era}".encode())
+    return APT_BY_ERA[era][k % len(APT_BY_ERA[era])]
 BLOCK_WALLS = [("white", "grey4"), ("grey5", "grey3"), ("sand", "ochre"), ("grey4", "grey2"), ("grey5", "grey4")]
 BLOCK_ROOFS = [("grey4", "grey2"), ("grey3", "grey1"), ("grey5", "grey3"), ("ground2", "grey2")]
 
@@ -90,14 +115,41 @@ def style_of(cls, h, area, zone, r):
     return "block"
 
 
-def colours(style, r):
+PUBLIC = {"civic", "public", "government", "hospital", "library", "post_office", "fire_station", "police", "train_station",
+          "transportation", "townhall", "museum", "stadium", "sports_centre"} | CHURCH | {"temple", "shrine"}
+INDUSTRY = {"industrial", "warehouse", "factory", "manufacture", "greenhouse", "cowshed", "shed", "farm_auxiliary"}
+SHOPS = COMMERCIAL | {"supermarket", "parking", "service"}
+
+
+def category(cls, style, h, area, zone):
+    """Land-use category for the game's mini map: res / com / edu / pub / ind / etc.
+    Most footprints are tagged just building=yes, so the tag is backed up by the
+    surrounding land use and by what the building looks like."""
+    if cls in SCHOOL or zone == "school":
+        return "edu"
+    if cls in PUBLIC:
+        return "pub"
+    if cls in INDUSTRY:
+        return "ind"
+    if cls in APT or cls in HOUSE or style in ("apt", "house"):
+        return "res"
+    if cls in SHOPS or style in ("glass", "tower") or zone == "commercial" or h >= 20:
+        return "com"
+    if zone == "residential":
+        return "res"
+    return "etc"
+
+
+def colours(style, r, scheme=None):
     """Colour set for a style. wall = (lit, dark); stripe = (lit, dark) or None."""
     pick = lambda seq, v: seq[min(int(v * len(seq)), len(seq) - 1)]
     if style == "house":
         dk, lt, edge = pick(HOUSE_ROOFS, r[1])
         return dict(wall=("grey5", "grey4"), roof=dk, roof_lit=lt, edge=edge, stripe=None, pitch=0)
     if style == "apt":
-        return dict(wall=("white", "grey4"), roof="grey5", edge="grey3", stripe=("grey3", "grey2"), pitch=3)
+        sc = APT_SCHEMES[scheme or "ivory"]
+        return dict(wall=sc["wall"], roof=sc["roof"], edge="grey2", stripe=("grey2", "grey1"), pitch=3,
+                    accent=sc["accent"], cap=sc["cap"], base=sc["base"], apt=True)
     if style == "glass":
         if r[1] < 0.6:
             return dict(wall=("glass1", "glass0"), roof="grey3", edge="grey5", stripe=("glass2", "glass1"), pitch=3)
@@ -112,15 +164,18 @@ def colours(style, r):
         return dict(wall=("grey3", "grey2"), roof="grey5", edge="grey3", stripe=None, pitch=0)
     wl = pick(BLOCK_WALLS, r[1])
     rf, edge = pick(BLOCK_ROOFS, r[2])
-    return dict(wall=wl, roof=rf, edge=edge, stripe=("grey2", "grey1"), pitch=4)
+    if r[3] < 0.3:                      # flat roof painted green
+        rf, edge = ROOF_PAINT
+    sign = pick(SIGNS, r[0]) if r[2] > 0.35 else None      # shop sign band above the ground floor
+    return dict(wall=wl, roof=rf, edge=edge, stripe=("grey2", "grey1"), pitch=4, sign=sign)
 
 
 def _zones(landuse, pts):
     """'residential' / 'commercial' / None for every point, from landuse polygons."""
     out = np.full(len(pts), None, dtype=object)
     for name, keys in (("residential", {"residential"}), ("commercial", {"commercial", "retail"}),
-                       ("forest", {"forest", "wood"})):
-        polys = [g for t, g, _ in landuse if (t.get("landuse") in keys or t.get("natural") in keys)
+                       ("forest", {"forest", "wood"}), ("school", SCHOOL)):
+        polys = [g for t, g, _ in landuse if (t.get("landuse") in keys or t.get("natural") in keys or t.get("amenity") in keys)
                  and g.geom_type in ("Polygon", "MultiPolygon")]
         if polys:
             tree = shapely.STRtree(polys)
@@ -172,7 +227,8 @@ def prepare(feats, view, landuse):
                 continue
             poly = orient(poly, 1.0)
             out.append(dict(id=bid, parent=t.get("parent"), name=t.get("name", ""), cls=cls, poly=poly, h=h, min_h=min_h, style=style,
-                            col=colours(style, r), r=r, src=src,
+                            col=colours(style, r, apt_scheme(anchor, h) if style == "apt" else None), r=r, src=src,
+                            cat=category(cls, style, h, area, zone),
                             key=(depth, 1 if is_part else 0, h)))
     return out
 
@@ -190,6 +246,30 @@ def declutter(blds, road_major, road_minor):
     kept = [b for b, d in zip(blds, drop) if not d]
     foot = shapely.union_all(shapely.buffer(np.asarray([b["poly"] for b in kept], dtype=object), 0.7))
     return kept, int(drop.sum()), road_minor.difference(foot)
+
+
+def grounds(blds):
+    """Ground under and around the buildings: paved lots, and lawns around apartment blocks."""
+    lot = [b["poly"] for b in blds if b["style"] != "apt"]
+    apt = [b["poly"] for b in blds if b["style"] == "apt"]
+    mk = lambda g, r: [shapely.union_all(shapely.buffer(np.asarray(g, dtype=object), r, quad_segs=2))] if g else []
+    return mk(lot, 7.0), mk(apt, 20.0)
+
+
+def shadow_mask(blds, view, length=0.9, cap=80.0):
+    """Shadows on the ground raster: every footprint swept away from the light
+    (the light comes from screen-left, so shadows fall to the right and a little towards the camera)."""
+    d = view.right * 0.9 - view.look * 0.45
+    d = d / np.hypot(*d)
+    img = Image.new("L", (view.W, view.Hf), 0)
+    dr = ImageDraw.Draw(img)
+    for b in blds:
+        ring = np.asarray(b["poly"].exterior.coords)
+        sh = min(b["h"] * length, cap)
+        hull = shapely.MultiPoint(np.vstack([ring, ring + d * sh])).convex_hull
+        if hull.geom_type == "Polygon":
+            dr.polygon([tuple(p) for p in view.ground(np.asarray(hull.exterior.coords))], fill=1)
+    return np.asarray(img) > 0
 
 
 # ------------------------------------------------------------------ drawing
@@ -225,6 +305,7 @@ class Painter:
             depth = int(g[:, 1].max())
         nxt = np.roll(np.arange(len(ring)), -1)
         e = ring[nxt] - ring
+        elen = np.hypot(e[:, 0], e[:, 1])
         nrm = np.column_stack([e[:, 1], -e[:, 0]])                 # outward for CCW rings
         facing = nrm @ (-self.view.look) > 1e-9
         lit = nrm @ self.view.right < 0
@@ -236,14 +317,39 @@ class Painter:
             k = 0 if lit[i] else 1
             d.polygon(quad, fill=P[col["wall"][k]])
             dd.polygon(quad, fill=depth)
-            if self.textured and stripes and col["stripe"] and abs(gx[j] - gx[i]) >= 3:
+            wpx, hpx = abs(gx[j] - gx[i]), int(min(by[i] - ty[i], by[j] - ty[j]))
+            side = col.get("apt") and elen[i] < 17.0 and elen[i] < 0.6 * elen.max()     # windowless gable wall
+            if self.textured and stripes and col["stripe"] and wpx >= 3 and not side:
                 pitch = col["pitch"]
-                n = int(min(by[i] - ty[i], by[j] - ty[j]) - 1) // pitch
+                n = (hpx - 1) // pitch
                 fill = P[col["stripe"][k]]
                 for s in range(1, n + 1):
                     d.line([(gx[i], ty[i] + s * pitch), (gx[j], ty[j] + s * pitch)], fill=fill)
-            # crisp vertical corner where two walls meet
+            if self.textured and stripes and wpx >= 3 and hpx >= 8:
+                band = lambda a, b, c_: d.polygon([(gx[i], ty[i] + a), (gx[j], ty[j] + a), (gx[j], ty[j] + b), (gx[i], ty[i] + b)], fill=P[c_])
+                if col.get("apt"):
+                    if side and col["accent"] and wpx >= 5:       # painted band down the side wall
+                        x0, x1 = sorted((gx[i], gx[j])); m0, m1 = x0 + (x1 - x0) * 0.34, x0 + (x1 - x0) * 0.66
+                        yat = lambda x, y_: y_[i] + (y_[j] - y_[i]) * (x - gx[i]) / (gx[j] - gx[i])
+                        d.polygon([(m0, yat(m0, ty) + 1), (m1, yat(m1, ty) + 1), (m1, yat(m1, by)), (m0, yat(m0, by))], fill=P[col["accent"][k]])
+                    if side and wpx >= 6 and hpx >= 14:           # block number near the top
+                        xm = (gx[i] + gx[j]) // 2; ym = (ty[i] + ty[j]) // 2 + 4
+                        d.line([(xm - 1, ym), (xm + 1, ym)], fill=P["outline"]); d.point((xm, ym + 2), fill=P["outline"])
+                    if col["cap"] and hpx >= 20:
+                        band(1, 5, col["cap"][k])
+                    if col["base"] and hpx >= 20:
+                        d.polygon([(gx[i], by[i] - 6), (gx[j], by[j] - 6), (gx[j], by[j]), (gx[i], by[i])], fill=P[col["base"][k]])
+                elif col.get("sign") and lit[i] and hpx >= 7 and wpx >= 5:
+                    d.polygon([(gx[i], by[i] - 5), (gx[j], by[j] - 5), (gx[j], by[j] - 3), (gx[i], by[i] - 3)], fill=P[col["sign"]])
+            # crisp vertical corner where two walls meet, dark line where the wall meets the ground
             d.line([(gx[i], ty[i]), (gx[i], by[i])], fill=P[col["wall"][1]])
+            if self.textured and z_bot is None and hpx >= 4:
+                d.line([(gx[i], by[i]), (gx[j], by[j])], fill=P["grey1"])
+        if self.textured and z_bot is None and order:                  # dark silhouette edges left and right
+            ends = [k_ for i in order for k_ in (i, nxt[i])]
+            for k_ in (min(ends, key=lambda q: gx[q]), max(ends, key=lambda q: gx[q])):
+                if by[k_] - ty[k_] >= 6:
+                    d.line([(gx[k_], ty[k_]), (gx[k_], by[k_])], fill=P["outline"])
         roof = [(int(x), int(y)) for x, y in zip(gx, ty)]
         d.polygon(roof, fill=P[col["roof"]], outline=P[col["edge"]])
         dd.polygon(roof, fill=depth)
@@ -309,10 +415,26 @@ class Painter:
                 s = float(np.clip(np.sqrt(poly.area) * 0.22, 3.0, 12.0))
                 bx = affinity.rotate(box(c.x - s / 2, c.y - s * 0.35, c.x + s / 2, c.y + s * 0.35), ang, origin=(c.x, c.y))
                 if poly.contains(bx):
-                    cc = dict(wall=("grey4", "grey2"), roof="grey5" if col["roof"] != "grey5" else "white",
+                    cc = dict(wall=col.get("cap") or ("grey4", "grey2"), roof="grey5" if col["roof"] != "grey5" else "white",
                               edge="grey2", stripe=None, pitch=0)
                     self.prism(np.asarray(orient(bx, 1.0).exterior.coords)[:-1], cc, h + 3.0, z_bot=h,
                                zref=zref, depth=depth)
+
+        if b["style"] in ("block", "glass", "tower", "school") and poly.area > 450:
+            # roof-top plant: a few cooling units
+            x0, y0, x1, y1 = poly.bounds
+            for q in range(3 + int(poly.area > 1500) * 3):
+                rr = _rnd(f"{b['id']}:{q}")
+                cx, cy = x0 + (x1 - x0) * rr[0], y0 + (y1 - y0) * rr[1]
+                bx = box(cx - 1.6, cy - 1.1, cx + 1.6, cy + 1.1)
+                if poly.contains(bx.buffer(1.5)):
+                    cc = dict(wall=("grey4", "grey2"), roof="white" if rr[2] < 0.6 else "grey5", edge="grey2", stripe=None, pitch=0)
+                    self.prism(np.asarray(orient(bx, 1.0).exterior.coords)[:-1], cc, h + 1.6, z_bot=h, zref=zref, depth=depth)
+        if b["style"] in ("block", "house") and 40 < poly.area <= 260 and b["r"][0] < 0.3:
+            # roof-top water tank
+            c = poly.representative_point()
+            tank = dict(wall=("yellow", "orange1") if b["r"][1] < 0.6 else ("water2", "water1"), roof="white", edge="grey2", stripe=None, pitch=0)
+            self.circle((c.x, c.y), 1.3, tank, h + 2.2, h, zref, depth)
 
     def finish(self, scene, depth):
         arr = np.asarray(self.img).copy()

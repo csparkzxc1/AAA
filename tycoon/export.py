@@ -6,7 +6,7 @@ import shutil
 
 import numpy as np
 import shapely
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .config import (CITY, DATA, KY, LAT0, LAT1, LON0, LON1, ROOT, SCALE, VIEW_AZIMUTH, ZS)
 from .osm import TO_5179, TO_WGS
@@ -38,6 +38,41 @@ HUBS_BY_CITY["gyeongju"] = [
     ("국립경주박물관", "tour", 129.2283, 35.8293, 70), ("월정교", "tour", 129.2180, 35.8295, 50),
     ("경주시청", "office", 129.2247, 35.8562, 60), ("동국대 캠퍼스", "school", 129.1945, 35.8625, 110),
     ("황성공원", "tour", 129.2120, 35.8650, 50),
+]
+# Sejong: coordinates placed by hand from memory of the city, good to a few blocks
+HUBS_BY_CITY["sejong"] = [
+    ("정부세종청사", "office", 127.2620, 36.5045, 200), ("정부청사 남측", "office", 127.2690, 36.5005, 120),
+    ("세종시청", "office", 127.2890, 36.4800, 90), ("국책연구단지", "office", 127.3080, 36.4800, 90),
+    ("고속시외버스터미널", "station", 127.2817, 36.4672, 170), ("나성동 중심상가", "market", 127.2580, 36.4870, 140),
+    ("도담동 상가", "market", 127.2600, 36.5150, 80), ("종촌동 상가", "market", 127.2470, 36.5020, 70),
+    ("세종충남대병원", "office", 127.2600, 36.5205, 90), ("세종호수공원", "tour", 127.2720, 36.4985, 90),
+    ("국립세종수목원", "tour", 127.2850, 36.4980, 80), ("국립세종도서관", "tour", 127.2670, 36.4975, 50),
+    ("첫마을 상가", "market", 127.2550, 36.4760, 60),
+]
+# Dongtan: coordinates placed by hand from memory of the city, good to a few blocks
+HUBS_BY_CITY["dongtan"] = [
+    ("동탄역", "station", 127.0957, 37.2003, 220), ("삼성전자 화성캠퍼스", "office", 127.0620, 37.2200, 220),
+    ("삼성전자 남문", "office", 127.0650, 37.2120, 120), ("동탄1 중심상가", "market", 127.0720, 37.2010, 130),
+    ("한림대병원", "office", 127.0760, 37.2165, 90), ("동탄테크노밸리", "office", 127.1030, 37.2120, 150),
+    ("북광장 상가", "market", 127.0990, 37.2070, 80), ("동탄호수공원", "tour", 127.1080, 37.1690, 90),
+    ("센트럴파크", "tour", 127.0640, 37.2030, 50), ("청계중앙공원", "tour", 127.1180, 37.2000, 50),
+]
+# Geomdan and Songdo: coordinates placed by hand from memory, good to a few blocks
+HUBS_BY_CITY["geomdan"] = [
+    ("검단사거리역", "station", 126.6570, 37.6017, 150), ("완정역", "station", 126.6730, 37.5925, 110),
+    ("마전역", "station", 126.6660, 37.5975, 80), ("아라역 중심상가", "station", 126.7130, 37.5930, 150),
+    ("신검단중앙역", "station", 126.7090, 37.6040, 120), ("검단호수공원역", "station", 126.7200, 37.6130, 90),
+    ("계양역", "station", 126.7365, 37.5713, 220), ("원당사거리 상가", "market", 126.6900, 37.5960, 70),
+    ("당하동 상가", "market", 126.6730, 37.5850, 60),
+]
+HUBS_BY_CITY["songdo"] = [
+    ("인천대입구역", "station", 126.6390, 37.3860, 180), ("센트럴파크", "tour", 126.6400, 37.3920, 100),
+    ("센트럴파크역", "station", 126.6345, 37.3930, 110), ("국제업무지구역", "station", 126.6300, 37.3995, 90),
+    ("테크노파크역", "station", 126.6560, 37.3820, 130), ("캠퍼스타운역", "station", 126.6615, 37.3880, 110),
+    ("지식정보단지역", "station", 126.6500, 37.3780, 90), ("송도컨벤시아", "office", 126.6440, 37.3890, 100),
+    ("트리플스트리트·아울렛", "market", 126.6590, 37.3810, 140), ("연세대 국제캠퍼스", "school", 126.6690, 37.3820, 130),
+    ("인천대학교", "school", 126.6325, 37.3750, 120), ("바이오단지", "office", 126.6650, 37.3755, 180),
+    ("달빛축제공원", "tour", 126.6280, 37.4070, 50),
 ]
 HUBS = HUBS_BY_CITY.get(CITY, [])
 STATION_W = 45      # per subway line serving a station
@@ -227,6 +262,30 @@ def occlusion(bdepth, box):
             "about": "R*256+G = flat row (+1) of the building covering this pixel; hidden if > the object's flat y"}
 
 
+MINI_W = 720
+MINI_COLOURS = {"res": (210, 142, 5), "com": (226, 77, 139), "edu": (51, 140, 237), "pub": (152, 135, 239), "ind": (231, 102, 36), "etc": (142, 142, 154)}
+
+
+def minimap(img, view, terr, box, blds):
+    """Small land-use map in the same projection as the background: the dimmed map with
+    every footprint painted in its category colour."""
+    import collections
+    k = MINI_W / img.width
+    base = np.asarray(img.convert("RGB").resize((MINI_W, round(img.height * k)), Image.BOX)).astype(np.float32)
+    grey = base @ np.array([0.3, 0.5, 0.2], np.float32)
+    dim = (base * 0.35 + grey[..., None] * 0.2).astype(np.uint8)
+    dim[base.sum(-1) < 90] = (21, 21, 28)                       # outside the map
+    im = Image.fromarray(dim)
+    d = ImageDraw.Draw(im)
+    for b in sorted((b for b in blds if "poly" in b), key=lambda b: b["key"]):
+        ring = _screen(view, terr, box, view.ground(np.asarray(b["poly"].exterior.coords))) * k
+        d.polygon([tuple(p) for p in ring], fill=MINI_COLOURS[b.get("cat", "etc")])
+    im.quantize(48, dither=Image.NONE).save(GAME / "data" / "minimap.png", optimize=True)
+    n = collections.Counter(b.get("cat", "etc") for b in blds if "poly" in b)
+    print(f"[export] minimap {im.size}, buildings by category {dict(n)}")
+    return {"file": "data/minimap.png", "scale": k, "w": im.width, "h": im.height, "counts": dict(n)}
+
+
 def run(img, view, terr, box, highways, blds, bdepth=None):
     d = GAME / "data"
     d.mkdir(parents=True, exist_ok=True)
@@ -234,6 +293,7 @@ def run(img, view, terr, box, highways, blds, bdepth=None):
     proj["tiles"] = tiles(img)
     if bdepth is not None:
         proj["occlusion"] = occlusion(bdepth, box)
+    proj["minimap"] = minimap(img, view, terr, box, blds)
     # self-check: the json-only projection must reproduce the renderer
     rng = np.random.default_rng(1)
     lon, lat = rng.uniform(LON0, LON1, 4000), rng.uniform(LAT0, LAT1, 4000)

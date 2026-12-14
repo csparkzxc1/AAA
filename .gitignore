@@ -1,8 +1,10 @@
 data/
-out/*
+!game/data/
+!game/cities/*/data/
+out/**
+!out/
+!out/*/
 !out/preview_4000.png
-!out/gyeongju/
-out/gyeongju/*
-!out/gyeongju/preview_4000.png
+!out/*/preview_4000.png
 __pycache__/
 *.pyc

@@ -43,10 +43,39 @@ node tools/balance.js                        # 헤드리스 밸런스 시뮬레�
 - 주소 뒤에 `?debug` 를 붙이면 도로 그래프·수요점을 배경 위에 겹쳐 그립니다
 - 폰: PC와 같은 Wi-Fi에서 `http://<PC의 IP>:8000`
 
-## 도시 추가 (경주)
+## 도시 추가 (경주, 세종, 동탄, 검단, 송도)
 
 `TYCOON_CITY=gyeongju python -m tycoon.render --stage 5 --export` 로 경주 지도를 렌더링하고
 `game/cities/gyeongju/` 에 게임 데이터를 내보냅니다. 도시 범위는 `tycoon/config.py` 의 `CITIES`,
 거점 목록은 `tycoon/export.py` 의 `HUBS_BY_CITY`, 게임 쪽 단계 설정(목표, 열리는 기능)은
 `game/index.html` 의 `CITIES` 에 있습니다. 경주 밸런스 시뮬레이션은 `node tools/balance_gyeongju.js`.
 주소에 `?unlock` 을 붙이면 잠긴 도시를 바로 열 수 있습니다.
+
+세종(`TYCOON_CITY=sejong`)은 범위가 넓어 `CITY_SCALE` 로 0.8 px/m 로 그립니다. 게임에서는 2단계이며
+(경주 → 세종 → 동탄 → 검단 → 송도 → 서울 중구) 버스 속도·시작 자금을 `CITIES.sejong` 의 `tune`, `money` 로 따로 줍니다.
+밸런스 시뮬레이션은 `node tools/balance_sejong.js`.
+
+동탄(`TYCOON_CITY=dongtan`)도 0.8 px/m 이며 3단계입니다. 광역버스와 관문 5곳이 여기서 열립니다.
+밸런스 시뮬레이션은 `node tools/balance_dongtan.js`.
+
+검단(`geomdan`)은 4단계로, 수요가 매일 늘어나는 규칙(`sim.js` 의 `GROW`)을 씁니다. 송도(`songdo`)는 5단계로,
+같은 `GROW` 를 고정 배율(0.7)로 써서 수요를 낮추고 임금·예산·요금 조절이 열립니다.
+밸런스 시뮬레이션은 `node tools/balance_geomdan.js`, `node tools/balance_songdo.js`.
+
+## 건물 도색과 자동차
+
+아파트는 단지(260 m 격자)마다 한 가지 도색(`tycoon/buildings.py` 의 `APT_SCHEMES`: 아이보리, 살구, 민트, 크림+남색,
+흰색+와인/청록/주황, 회색, 웜톤)을 쓰고 측벽 띠·상하단 띠·동 번호 점을 그립니다. 상가에는 간판 띠, 옥상에는
+녹색 방수 페인트와 물탱크가 들어갑니다. 팔레트는 44색입니다.
+게임의 자동차는 장식입니다(`game/index.html` 의 `CAR`): 화면에 보이는 도로에 최대 180대, 버스 속도에 영향 없음.
+
+## 그림자, 땅, 도로 표시
+
+건물 그림자(`buildings.shadow_mask`), 건물 주변 포장·아파트 단지 잔디(`buildings.grounds`), 빈 땅의 풀밭 얼룩,
+인도·가로수·노란 중앙선·차선·횡단보도(`ground.py`), 건물 윤곽선과 옥상 설비를 그립니다. 팔레트는 45색입니다.
+
+## 미니 지도 (용도 지도)
+
+`--export` 때 도시마다 `data/minimap.png`(가로 720px)를 함께 만든다. 건물을 주거·상업·업무·교육·공공·산업·기타로 나눠 색칠한 축소 지도다.
+게임에서는 오른쪽 위 썸네일로 보이고, 탭하면 범례와 함께 커지며, 큰 지도를 탭하면 그곳으로 이동한다.
+분류는 `tycoon/buildings.py`의 `category()`가 하며, 태그가 없는 건물은 주변 토지 이용·건물 형태·높이로 추정한다.

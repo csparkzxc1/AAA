@@ -27,6 +27,22 @@ def quantise(rgb):
     return im
 
 
+SHADE = {"ground": "shade", "ground2": "shade", "sand": "shade", "grey5": "grey3", "grey4": "grey3", "white": "grey4",
+         "grey3": "grey2", "grey2": "grey1", "grey1": "outline", "green5": "green3", "green4": "green3", "green3": "green2",
+         "green2": "green1", "green1": "green0", "yellow": "ochre", "ochre": "soil2", "soil2": "soil1", "soil1": "soil0"}
+
+
+def shade(rgb, mask):
+    """Ground colours inside a building's shadow, one palette step darker."""
+    out = rgb.copy()
+    px = rgb[mask]
+    res = (px * 0.7).astype(np.uint8)
+    for a, b in SHADE.items():
+        res[(px == np.array(P[a], np.uint8)).all(1)] = P[b]
+    out[mask] = res
+    return out
+
+
 def crop_box(mask, pad=40):
     ys, xs = np.where(mask.any(1))[0], np.where(mask.any(0))[0]
     return (max(xs[0] - pad, 0), max(ys[0] - pad, 0), min(xs[-1] + pad, mask.shape[1]), min(ys[-1] + pad, mask.shape[0]))
@@ -56,10 +72,15 @@ def render(stage=5, tag=None, export=False):
         blds, dropped, minor = buildings.declutter(blds, unary_union(polys["road_major"] + polys["bridge_road"]),
                                                    unary_union(polys["road_minor"]))
         polys["road_minor"] = [minor]
+        if textured:
+            polys["lot"], polys["apt_ground"] = buildings.grounds(blds)
         log(f"buildings: {n0} prepared, {dropped} dropped (on main roads)")
     cls = ground.rasterise(view, polys, lanes if textured else [], rails)
     log(f"ground raster {cls.shape[1]}x{cls.shape[0]}")
     rgb = ground.colourise(cls, textured, view, trees if textured else ())
+    if textured and blds:
+        rgb = shade(rgb, buildings.shadow_mask(blds, view) & (cls != ground.C["water"]) & (cls > 0))
+        log("shadows cast")
     if stage == 1:
         img = quantise(rgb)
     else:
