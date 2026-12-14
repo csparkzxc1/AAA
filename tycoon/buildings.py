@@ -1,4 +1,6 @@
 """Buildings: height / style guessing and painter's-algorithm extrusion."""
+import math
+import os
 import zlib
 
 import numpy as np
@@ -8,7 +10,7 @@ from shapely.geometry import Polygon, box
 from shapely.geometry.polygon import orient
 from shapely import affinity
 
-from .config import P, ZS
+from .config import KY, P, SCALE, ZS
 
 APT = {"apartments", "dormitory"}
 HOUSE = {"house", "detached", "terrace", "residential", "semidetached_house", "hut", "bungalow"}
@@ -184,6 +186,45 @@ def _zones(landuse, pts):
     return out
 
 
+REGULAR = os.environ.get("TYCOON_REGULAR", "1") != "0"      # snap small footprints to clean pixel directions (see regularise)
+
+
+def regularise(poly, view, max_area=600.0, min_fill=0.72):
+    """Small footprints become rectangles turned to the nearest 'clean' pixel direction.
+    Without anti-aliasing only a few slopes draw as even staircases: horizontal, vertical
+    and 2:1. On the ground those are the camera's right/look axes and their diagonals, so
+    the long side is snapped to the nearest multiple of 45 deg (at most 22.5 deg of turn)
+    and the corners are put on the pixel lattice that makes every edge exactly such a line.
+    Returns the new polygon, or None to keep the surveyed outline."""
+    if poly.area > max_area or poly.interiors:
+        return None
+    mrr = poly.minimum_rotated_rectangle
+    if mrr.geom_type != "Polygon" or mrr.area <= 0 or poly.area / mrr.area < min_fill:
+        return None
+    c = np.asarray(mrr.exterior.coords)[:4]
+    e1, e2 = c[1] - c[0], c[3] - c[0]
+    if np.hypot(*e1) < np.hypot(*e2):
+        e1, e2 = e2, e1
+    L, Wd = np.hypot(*e1), np.hypot(*e2)
+    k = (poly.area / (L * Wd)) ** 0.5 * 0.97            # keep the floor area (a little less: fewer overlaps)
+    L, Wd = L * k, Wd * k
+    ang = math.atan2(e1 @ view.look, e1 @ view.right)    # long side in the (right, look) frame
+    q = int(round(ang / (math.pi / 4))) % 4
+    cen = np.rint(view.ground([np.asarray(mrr.centroid.coords[0])]))[0]
+    if q % 2 == 0:                                       # along the screen axes: an upright rectangle
+        a, b = (L, Wd) if q == 0 else (Wd, L)
+        hx, hy = max(1, round(a * SCALE / 2)), max(1, round(b * SCALE * KY / 2))
+        px = [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
+    else:                                                # along the diagonals: every edge a 2:1 staircase
+        a, b = (L, Wd) if q == 1 else (Wd, L)            # a runs along (2,-1) px, b along (2,1) px
+        f = SCALE / (2 * math.sqrt(2)) / 2
+        na, nb = max(1, round(a * f)), max(1, round(b * f))
+        u, v = np.array([2, -1]) * na, np.array([2, 1]) * nb
+        px = [-u - v, u - v, u + v, -u + v]
+    out = Polygon(view.ground_inv(np.asarray(px, dtype=float) + cen))
+    return orient(out, 1.0) if out.is_valid and out.area >= 8 else None
+
+
 def prepare(feats, view, landuse):
     """-> list of building dicts ready to draw (unsorted)."""
     feats = [(t, g, i) for t, g, i in feats
@@ -226,6 +267,8 @@ def prepare(feats, view, landuse):
             if poly.area < 8:
                 continue
             poly = orient(poly, 1.0)
+            if REGULAR and not is_part and bid not in with_parts and not t.get("name"):
+                poly = regularise(poly, view) or poly
             out.append(dict(id=bid, parent=t.get("parent"), name=t.get("name", ""), cls=cls, poly=poly, h=h, min_h=min_h, style=style,
                             col=colours(style, r, apt_scheme(anchor, h) if style == "apt" else None), r=r, src=src,
                             cat=category(cls, style, h, area, zone),

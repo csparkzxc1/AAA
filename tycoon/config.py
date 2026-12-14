@@ -89,3 +89,8 @@ P = PALETTE
 
 if CITY in CITY_SCALE:
     SCALE = ZS = CITY_SCALE[CITY]
+# developer overrides for quick experiments on a small area (not used by the game export)
+if os.environ.get("TYCOON_BBOX"):
+    LAT0, LAT1, LON0, LON1 = map(float, os.environ["TYCOON_BBOX"].split(","))
+if os.environ.get("TYCOON_SCALE"):
+    SCALE = ZS = float(os.environ["TYCOON_SCALE"])
