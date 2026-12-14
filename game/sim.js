@@ -3,7 +3,7 @@
   'use strict';
 
   const C = {
-    DAY_SEC: 120,          // one game day (05:00-24:00) in real seconds at 1x
+    DAY_SEC: 240,          // one game day (05:00-24:00) in real seconds at 1x
     DAY_START_H: 5, DAY_END_H: 24,
     BUS_SPEED: 110,        // metres per real second at 1x
     BUS_CAP: 40,
@@ -31,8 +31,8 @@
     REFUND: 0.5,           // share of the price returned when a stop or bus is removed
     GOAL: 3000,            // passengers in one day
     MINOR_ROAD_PENALTY: 1.6, // routing prefers main roads
-    KC: 0.045, O0: 400,    // commute: riders per residential weight per peak-second; office saturation
-    KH: 0.011, T0: 500,    // hub trips per hub weight per second; destination saturation
+    KC: 0.0225, O0: 400,    // commute: riders per residential weight per peak-second; office saturation
+    KH: 0.0055, T0: 500,    // hub trips per hub weight per second; destination saturation
     // bus / line types (Seoul colours). blue = the original bus.
     TYPES: {
       blue:  { name: '간선', cap: 40, speed: 1,    cost: 600000, fuel: 70000,  fare: 1, pen: 1.6, colors: ['#2f7df6', '#6aa8ff', '#1b56c4'] },
