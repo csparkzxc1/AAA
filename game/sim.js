@@ -7,6 +7,7 @@
     DAY_START_H: 5, DAY_END_H: 24,
     BUS_SPEED: 110,        // metres per real second at 1x
     BUS_CAP: 40,
+    AWAY_SEC: 6,           // seconds an express bus spends beyond the map edge before it comes back with commuters
     DWELL: 0.5,            // seconds a bus stands at a stop
     RADIUS: 300,           // stop catchment in metres
     PATIENCE: 28,          // seconds a passenger waits before giving up
@@ -395,7 +396,7 @@
       let k = 0;
       for (const b of this.buses) if (b.line === line) {
         const atEnd = !loop && k % 2 === 1, at = loop ? Math.floor(vdc(line.both ? k >> 1 : k) * ids.length) : atEnd ? ids.length - 1 : 0; k++;
-        b.idx = at; b.dir = (atEnd || (loop && line.both && (k - 1) % 2 === 1)) ? -1 : 1; b.d = path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0;
+        b.idx = at; b.dir = (atEnd || (loop && line.both && (k - 1) % 2 === 1)) ? -1 : 1; b.d = path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0; b.out = null;
       }
       this.rebuildPairs();
       return null;
@@ -559,7 +560,7 @@
     // ---- demand model
     assignDemand() {
       const R2 = C.RADIUS * C.RADIUS;
-      for (const s of this.stops) { s.R = s.O = s.H = s.G = 0; s.names = []; }
+      for (const s of this.stops) { s.R = s.O = s.H = s.G = 0; s.names = []; s.gate = null; }
       for (const d of this.demand) {
         let best = null, bd = R2;
         for (const s of this.stops) {
@@ -567,7 +568,7 @@
           if (q < bd) { bd = q; best = s; }
         }
         d.stop = best;
-        if (best) { if (d.t === 'r') best.R += d.w; else if (d.t === 'o') best.O += d.w; else if (d.t === 'g') { best.G += d.w; best.names.push(d.name); } else { best.H += d.w; best.names.push(d.name); } }
+        if (best) { if (d.t === 'r') best.R += d.w; else if (d.t === 'o') best.O += d.w; else if (d.t === 'g') { best.G += d.w; best.names.push(d.name); best.gate = d; } else { best.H += d.w; best.names.push(d.name); } }
       }
       this.rebuildPairs();
     }
@@ -646,6 +647,12 @@
         const L = b.line, P = L.path;
         if ((this.strike && h < C.STRIKE_UNTIL_H) || (b.down !== undefined && this.t >= b.down && this.t < b.down + C.BREAK_SEC)) b.halt = true;
         else if (b.dwell > 0) { b.halt = false; b.dwell -= dt; }
+        else if (b.out) {                                                             // an express bus beyond its gateway: out of the map, away a while, back in
+          const o = b.out, v = C.BUS_SPEED * this.T(L).speed * this.speedF * dt; b.halt = false;
+          if (o.ph > 0) { o.d += v; if (o.d >= o.len) { o.d = o.len; o.ph = 0; o.wait = C.AWAY_SEC; } }
+          else if (o.ph === 0) { o.wait -= dt; if (o.wait <= 0) o.ph = -1; }
+          else { o.d -= v; if (o.d <= 0) { b.out = null; this.arrive(b, true); } }
+        }
         else {
           b.halt = false;
           if (L.loop && b.dir < 0 && b.idx === 0) { b.idx = L.stops.length; b.d = P.len; }      // a loop run backwards: wrap to the far end
@@ -705,7 +712,28 @@
       }
     }
 
-    arrive(b) {
+    /** the road from a gateway stop out to the map edge, for express buses that leave the map */
+    outPath(stop) {
+      const g = stop.gate; if (!g) return null;
+      if (stop._out && stop._out.g === g) return stop._out;
+      if (this.cx === undefined) { let x = 0, y = 0; for (const n of this.nodes) { x += n.x; y += n.y; } this.cx = x / this.nodes.length; this.cy = y / this.nodes.length; }
+      const far = n => (this.nodes[n].x - this.cx) ** 2 + ((this.nodes[n].y - this.cy) * 2) ** 2;
+      const pts = [], add = pc => { const off = pts.length ? pts[pts.length - 1].d : 0; for (let i = pts.length ? 1 : 0; i < pc.length; i++) pts.push({ x: pc[i].x, y: pc[i].y, fy: pc[i].fy, d: off + pc[i].d, tun: pc[i].tun }); };
+      const q = this.snap(g.x, g.y, 60), r = q && this.route(stop, q, 1);
+      if (r) { add(r.pts);
+        let cur = far(q.e.a) > far(q.e.b) ? q.e.a : q.e.b, prev = q.e;
+        add(this.slice(q.e, q.m, cur === q.e.a ? 0 : q.e.len));
+        for (let i = 0; i < 80 && pts[pts.length - 1].d < 500; i++) {                 // keep driving away from the middle of the map until the road ends
+          let best = null, bs = far(cur);
+          for (const e of this.nodes[cur].adj) { if (e === prev) continue; const o = e.a === cur ? e.b : e.a, f = far(o) * (e.major ? 1.15 : 1); if (f > bs) { bs = f; best = e; } }
+          if (!best || best.len > 700) break;
+          add(cur === best.a ? this.slice(best, 0, best.len) : this.slice(best, best.len, 0)); prev = best; cur = best.a === cur ? best.b : best.a;
+        }
+      }
+      if (pts.length < 2) { pts.length = 0; pts.push({ x: stop.x, y: stop.y, fy: stop.fy, d: 0 }, { x: stop.x, y: stop.y, fy: stop.fy, d: 1 }); }
+      return stop._out = { g, pts, len: pts[pts.length - 1].d };
+    }
+    arrive(b, back) {
       const L = b.line, n = L.stops.length, here = this.stopOf(L.stops[b.idx]), T = this.T(L);
       const off = b.pax.get(here.id);
       if (off) { b.load -= off; b.pax.delete(here.id); }
@@ -726,6 +754,8 @@
         return false;
       });
       if (L.loop) { if (!L.both) b.dir = 1; } else if (b.idx === 0) b.dir = 1; else if (b.idx === n - 1) b.dir = -1;
+      if (!back && L.type === 'red' && !L.loop && (b.idx === 0 || b.idx === n - 1) && here.gate) {     // carry on out of the map; commuters board when it is back
+        const o = this.outPath(here); if (o) { b.out = { pts: o.pts, len: o.len, d: 0, ph: 1, wait: 0, name: here.gate.name }; return; } }
       const half = L.loop && L.both && this.buses.some(o => o.line === L && o.dir !== b.dir);   // riders take the shorter way round
       // board everybody whose (next) destination lies ahead on this line (a loop reaches every other stop)
       for (let k = 1; k < n && b.load < b.cap; k++) {
@@ -750,13 +780,14 @@
     }
 
     place(b) {
-      const pts = b.line.path.pts; let lo = 0, hi = pts.length - 1;
-      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].d <= b.d) lo = m; else hi = m; }
-      const A = pts[lo], B = pts[hi], f = clamp((b.d - A.d) / ((B.d - A.d) || 1), 0, 1);
+      const o = b.out, pts = o ? o.pts : b.line.path.pts, d = o ? o.d : b.d, dir = o ? (o.ph || 1) : b.dir; let lo = 0, hi = pts.length - 1;
+      if (pts.length < 2) return;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].d <= d) lo = m; else hi = m; }
+      const A = pts[lo], B = pts[hi], f = clamp((d - A.d) / ((B.d - A.d) || 1), 0, 1);
       b.x = A.x + (B.x - A.x) * f; b.y = A.y + (B.y - A.y) * f; b.fy = A.fy + (B.fy - A.fy) * f; b.tun = B.tun;
-      const dx = (B.x - A.x) * b.dir;
+      const dx = (B.x - A.x) * dir;
       if (Math.abs(dx) > 0.5) b.face = dx > 0 ? 1 : -1;
-      const gx = (B.x - A.x) * b.dir * this.mx, gy = (B.y - A.y) * b.dir * this.my;   // heading on the ground
+      const gx = (B.x - A.x) * dir * this.mx, gy = (B.y - A.y) * dir * this.my;   // heading on the ground
       if (gx * gx + gy * gy > 0.25) b.ang = Math.atan2(gy, gx);
     }
   }
