@@ -56,7 +56,7 @@ play('good player: CBD, then expand', s => { s.plan = plan.map(p => p.slice()); 
 const cbd = f => s => { const l = line(s, ['seoulStn', 'namdaemun', 'hoehyeon', 'myeongdong', 'euljiro1', 'euljiro3']); s.money = 6e6; for (let i = 0; i < 5; i++) s.addBus(l); f(s); };
 for (const [n, f, th] of [['base', s => {}], ['wage 10만 (strike)', s => s.setWage(1e5)], ['wage 12만', s => s.setWage(12e4)], ['wage 17만', s => s.setWage(17e4)], ['wage 20만', s => s.setWage(2e5)],
   ['maint 1만', s => s.setMaint(1e4)], ['maint 5만', s => s.setMaint(5e4)], ['promo 20만', s => s.setPromo(2e5)], ['promo 40만', s => s.setPromo(4e5)],
-  ['fare down to 1900', s => {}, s => s.requestFare(s.fare - 300 < 1900 ? 1900 : s.fare - 300)], ['fare up when allowed', s => {}, s => s.requestFare(s.fare + 300)]])
+  ['fare down to 1400', s => {}, s => s.requestFare(Math.max(1400, s.fare - 300))], ['fare up when allowed', s => {}, s => s.requestFare(s.fare + 300)]])
   play('levers: ' + n, cbd(f), th, 6);
 
 // types and transfers (money raised so every variant can afford its buses)

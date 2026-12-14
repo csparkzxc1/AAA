@@ -10,22 +10,22 @@
     DWELL: 0.5,            // seconds a bus stands at a stop
     RADIUS: 300,           // stop catchment in metres
     PATIENCE: 28,          // seconds a passenger waits before giving up
-    FARE: 2500,
+    FARE: 2000,
     STOP_COST: 100000,
     BUS_COST: 600000,
-    BUS_RUN: 240000,       // per bus per day = WAGE + FUEL + MAINT
-    WAGE: 140000, FUEL: 70000, MAINT: 30000,   // driver's daily wage, fuel and upkeep of one bus
+    BUS_RUN: 280000,       // per bus per day = WAGE + FUEL + MAINT
+    WAGE: 140000, FUEL: 110000, MAINT: 30000,   // driver's daily wage, fuel and upkeep of one bus
     // city service review at each day's close: share of riders actually carried -> grade and subsidy (or fine)
-    GRADES: [[0.75, 'A', 300], [0.55, 'B', 150], [0.35, 'C', 0], [0, 'D', -150000]],   // A/B: won per rider carried, D: flat fine
+    GRADES: [[0.75, 'A', 200], [0.55, 'B', 100], [0.35, 'C', 0], [0, 'D', -150000]],   // A/B: won per rider carried, D: flat fine
     // levers the player can move (defaults reproduce the base game exactly)
     WAGE_MIN: 100000, WAGE_MAX: 200000, STRIKE_WAGE: 110000, STRIKE_UNTIL_H: 10,
     WAGE_SPEED: [[100000, 0.82], [120000, 0.93], [140000, 1], [170000, 1.06], [200000, 1.10]],   // driver pay -> bus speed
     MAINT_MIN: 10000, MAINT_MAX: 50000,
-    MAINT_BREAK: [[10000, 0.30], [20000, 0.12], [30000, 0]],        // upkeep -> chance a bus breaks down each day
-    MAINT_PATIENCE: [[30000, 1], [50000, 1.2]],                      // well-kept buses: riders wait longer
-    BREAK_SEC: 45, REPAIR: 200000,                                  // a broken-down bus stands this long and costs this much
+    MAINT_BREAK: [[10000, 0.45], [20000, 0.18], [30000, 0]],        // upkeep -> chance a bus breaks down each day
+    MAINT_PATIENCE: [[30000, 1], [50000, 1.1]],                      // well-kept buses: riders wait longer
+    BREAK_SEC: 90, REPAIR: 300000,                                  // a broken-down bus stands this long and costs this much
     PROMO_MAX: 400000, PROMO_GAIN: 0.15, PROMO_HALF: 200000,         // advertising -> more riders (diminishing)
-    FARE_MIN: 1500, FARE_MAX: 4000, FARE_STEP: 100, FARE_REQ_MAX: 300, FARE_ELAST: 1.3,
+    FARE_MIN: 1200, FARE_MAX: 3200, FARE_STEP: 100, FARE_REQ_MAX: 300, FARE_ELAST: 1.3,
     SURNAMES: '김이박최정강조윤장임한오서신권황안송류홍', GIVEN: ['민수', '영호', '성진', '지훈', '현우', '동현', '상철', '경수', '미영', '은정', '수진', '정희', '재석', '태호', '병철', '순자', '영숙', '준호', '승민', '기현'],
     START_MONEY: 3000000,
     REFUND: 0.5,           // share of the price returned when a stop or bus is removed
@@ -35,16 +35,18 @@
     KH: 0.0055, T0: 500,    // hub trips per hub weight per second; destination saturation
     // bus / line types (Seoul colours). blue = the original bus.
     TYPES: {
-      blue:  { name: '간선', cap: 40, speed: 1,    cost: 600000, fuel: 70000,  fare: 1, pen: 1.6, colors: ['#2f7df6', '#6aa8ff', '#1b56c4'] },
-      green: { name: '지선', cap: 30, speed: 0.95, cost: 300000, fuel: 30000,  fare: 1, pen: 1.0, colors: ['#34c759', '#86e07a', '#1f9e4a'] },
-      red:   { name: '광역', cap: 45, speed: 1.35, cost: 900000, fuel: 110000, fare: 2, pen: 2.5, maxStops: 5, colors: ['#ff3b30', '#ff8573', '#c9271d'] },
+      blue:  { name: '간선', cap: 40, speed: 1,    cost: 600000, fuel: 110000,  fare: 1, pen: 1.6, colors: ['#2f7df6', '#6aa8ff', '#1b56c4', '#22c3e6', '#7a6cf0'] },
+      green: { name: '지선', cap: 30, speed: 0.95, cost: 300000, fuel: 60000,  fare: 1, pen: 1.0, colors: ['#34c759', '#86e07a', '#1f9e4a', '#b5d334', '#19b394'] },
+      red:   { name: '광역', cap: 45, speed: 1.35, cost: 900000, fuel: 170000, fare: 2, pen: 2.5, maxStops: 5, colors: ['#ff3b30', '#ff8573', '#c9271d', '#ff8a1f', '#e0457b'] },
     },
     RED_LOCAL: 0.3,        // share of ordinary in-town riders willing to pay the express fare when red is their only bus
+    XFER_FARE: 0.5,        // a transfer rider pays this share of a fare to the second line (the feeder earns its keep)
     XFER: 0.5,             // a trip that needs one transfer attracts this share of a direct trip's riders
     GROW: null,
     // weather of the day: [name, icon, chance, demand, bus speed, patience]
-    WEATHER: { clear: ['맑음', '☀️', 0.50, 1, 1, 1], cloud: ['흐림', '☁️', 0.17, 1, 1, 1], rain: ['비', '🌧️', 0.19, 1.15, 0.93, 0.8],
+    WEATHER: { clear: ['맑음', '☀️', 0.50, 1, 1, 1], cloud: ['흐림', '☁️', 0.17, 1, 1, 1], rain: ['비', '🌧️', 0.19, 1.15, 0.93, 0.92],
                snow: ['눈', '❄️', 0.07, 0.9, 0.75, 0.85], heat: ['폭염', '🥵', 0.07, 1.08, 1, 0.75] },
+    FEST_NAMES: ['벚꽃축제', '야시장', '거리공연 축제', '먹거리 장터', '등불축제', '불꽃놀이', '플리마켓', '문화제'],
     FEST_EVERY: 3, FEST_BOOST: 4,      // every n-th day one hub holds a festival: its pull is multiplied for that day
     EVENTS: true,            // a city still filling up: [demand share on day 1, added per day, ceiling]
     GATE_W: 450,           // commuters waiting outside the map at each gateway (red lines only)
@@ -103,7 +105,7 @@
       // gateways: where commuters from outside the map can be picked up by red (express) lines
       for (const [name, lon, lat] of C.GATES) {
         const p = this.project(lon, lat), g = this.snap(p.x, p.y, 350);
-        if (g) this.demand.push({ t: 'g', w: C.GATE_W, fx: g.fx, fy: g.fy, x: g.x, y: g.y, name, stop: null });
+        if (g) this.demand.push({ t: 'g', w: C.GATE_W, w0: C.GATE_W, fx: g.fx, fy: g.fy, x: g.x, y: g.y, name, stop: null });
       }
       this.reset();
     }
@@ -162,6 +164,7 @@
       const hubs = this.demand.filter(d => d.t === 'h').sort((a, b) => b.w0 - a.w0).slice(0, 8);
       return hubs.length ? hubs[Math.floor(hash01(day * 104729 + this.seed) * hubs.length)] : null;
     }
+    festName(day) { return C.FEST_NAMES[Math.floor(hash01(day * 15485863 + this.seed) * C.FEST_NAMES.length)]; }
     /** set the weather and the festival of the (new) day and announce tomorrow's */
     startDay() {
       this.weather = this.weatherOf(this.day); this.forecast = this.weatherOf(this.day + 1);
@@ -171,8 +174,8 @@
       this.tune();
       const W = C.WEATHER[this.weather];
       if (W[3] !== 1 || W[4] !== 1 || W[5] !== 1) this.notice(`오늘 날씨 ${W[1]} ${W[0]}: ` + { rain: '버스 이용객이 늘지만 오래 기다리지 않습니다', snow: '도로가 미끄러워 버스가 느려집니다', heat: '승객이 정류장에서 오래 버티지 못합니다' }[this.weather], this.weather === 'snow' ? 'bad' : 'info');
-      if (f) this.notice(`오늘 ${f.name} 일대 축제: 방문객이 평소의 ${C.FEST_BOOST}배입니다`, 'good');
-      if (this.festNext) this.notice(`내일 ${this.festNext.name} 일대에서 축제가 열립니다. 임시 증차를 검토하세요`, 'info');
+      if (f) this.notice(`오늘 ${f.name} ${this.festName(this.day)}: 방문객이 평소의 ${C.FEST_BOOST}배입니다`, 'good');
+      if (this.festNext) this.notice(`내일 ${this.festNext.name}에서 ${this.festName(this.day + 1)}이(가) 열립니다. 임시 증차를 검토하세요`, 'info');
     }
     T(line) { return C.TYPES[line.type]; }
     runCost(line) { return this.wage + (line ? this.T(line).fuel : C.FUEL) + this.maint; }   // one bus, one day
@@ -406,6 +409,52 @@
       return null;
     }
 
+    // ---- save / resume
+    /** a plain-JSON snapshot. Waiting riders and bus positions are not kept: on load the buses
+     *  restart empty from their terminals at the saved time of day. */
+    save() {
+      const lineOut = l => ({ id: l.id, type: l.type, color: l.color, loop: l.loop, stops: l.stops, pax: l.pax, income: l.income, cost: l.cost, last: l.last });
+      return { v: 1, seed: this.seed, money: this.money, t: this.t, day: this.day, today: this.today, lost: this.lost, dayIncome: this.dayIncome, dayCost: this.dayCost,
+        history: this.history, best: this.best, xfers: this.xfers, led: this.led, gov: this.gov, hires: this.hires, wage: this.wage, maint: this.maint, promo: this.promo,
+        fare: this.fare, fareReq: this.fareReq, strike: this.strike, rs: this.rs, nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
+        stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay })),
+        lines: this.lines.map(lineOut),
+        buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver })) };
+    }
+    /** restore a snapshot from save(); returns false (and leaves a fresh game) if it does not fit this map */
+    load(o) {
+      try {
+        if (!o || o.v !== 1) return false;
+        this.reset();
+        for (const q of o.stops) {
+          const e = this.edges[q.e]; if (!e) throw 0;
+          const p = this.pointOnEdge(e, q.m);
+          const st = { id: q.id, e, m: q.m, x: p.x, y: p.y, fx: p.fx, fy: p.fy, wait: new Map(), waiting: 0, lostDay: q.lostDay || 0, lines: [], G: 0, R: 0, O: 0, H: 0, names: [] };
+          this.stops.push(st); this.byId.set(st.id, st);
+        }
+        for (const q of o.lines) {
+          const ids0 = q.loop ? q.stops.concat(q.stops[0]) : q.stops, path = this.buildPath(ids0, q.type);
+          if (!path) throw 0;
+          const line = { id: q.id, no: q.id + 1, type: q.type, color: q.color, loop: !!q.loop, stops: q.stops.slice(), path, buses: 0, pax: q.pax || 0, income: q.income || 0, cost: q.cost || 0, last: q.last || null };
+          this.lines.push(line);
+          for (const id of line.stops) this.stopOf(id).lines.push(line);
+        }
+        for (const q of o.buses) {
+          const line = this.lines.find(l => l.id === q.line); if (!line) throw 0;
+          const n = line.stops.length, atEnd = !line.loop && line.buses % 2 === 1, at = line.loop ? Math.floor(vdc(line.buses) * n) : atEnd ? n - 1 : 0;
+          this.buses.push({ line, idx: at, dir: atEnd ? -1 : 1, d: line.path.stopD[at], dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: q.no, driver: q.driver });
+          line.buses++;
+        }
+        for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue']) if (o[k] !== undefined) this[k] = o[k];
+        this.led = Object.assign(this.newLedger(), this.led);
+        const keep = this.gov.notices.slice(); this.strike = !!o.strike; this.startDay(); this.gov.notices = keep;      // weather and festival of the saved day, without repeating its notices
+        this.assignDemand(); this.rebuildPairs();
+        for (const b of this.buses) this.place(b);
+        this.events = [];
+        return true;
+      } catch (err) { this.reset(); return false; }
+    }
+
     // ---- demand model
     assignDemand() {
       const R2 = C.RADIUS * C.RADIUS;
@@ -577,7 +626,9 @@
           here.waiting -= take; b.load += take;
           if (g.fin !== undefined) b.xfer.push({ at: dest, fin: g.fin, n: take }); else b.pax.set(dest, (b.pax.get(dest) || 0) + take);
           L.pax += take; b.driver.pax += take; b.driver.today += take;
-          if (!g.free) { const f = take * this.fare * T.fare; this.today += take; this.money += f; this.dayIncome += f; L.income += f; this.led.fare += f; }
+          const f = take * this.fare * T.fare * (g.free ? C.XFER_FARE : 1);
+          if (!g.free) this.today += take;
+          this.money += f; this.dayIncome += f; L.income += f; this.led.fare += f;
         }
       }
       b.dwell = C.DWELL;

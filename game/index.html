@@ -135,6 +135,9 @@
   .lock { background: #15151c; border-radius: 8px; padding: 10px; text-align: center; margin: 6px 0 2px; }
   #startB { height: 56px; border: 0; border-radius: 10px; background: #f4d840; color: #15151c; font-size: 18px; font-weight: 800; }
   #startB:disabled { opacity: .4; }
+  #resumeB { height: 56px; border: 0; border-radius: 10px; background: #7ec454; color: #15151c; font-size: 17px; font-weight: 800; }
+  #miniT { position: fixed; right: 8px; top: calc(118px + env(safe-area-inset-top)); width: 26px; height: 26px; padding: 0; border: 0; border-radius: 0 6px 0 8px; background: rgba(21,21,28,.85); color: #fff; font-size: 14px; line-height: 26px; display: none; }
+  #miniT.off { width: 36px; height: 32px; border-radius: 8px; border: 2px solid #4a4a55; font-size: 17px; }
   #boss { font-size: 10px; font-weight: 500; color: #b4b4bc; display: block; overflow: hidden; text-overflow: ellipsis; }
   #mini { position: fixed; inset: auto; right: 8px; left: auto; bottom: auto; top: calc(118px + env(safe-area-inset-top)); width: 124px; height: auto; border: 2px solid #4a4a55; border-radius: 8px; background: #15151c; display: none; image-rendering: pixelated; }
   #miniBig { position: fixed; inset: 0; z-index: 6; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(12,12,18,.92); padding: 12px; }
@@ -161,7 +164,7 @@
   <button id="speed">1x</button>
 </div>
 <div id="hint">불러오는 중…</div>
-<canvas id="mini"></canvas>
+<canvas id="mini"></canvas><button id="miniT" aria-label="미니 지도 접기">×</button>
 <div id="miniBig"><b id="miniT"></b><canvas id="miniC"></canvas><div class="lg" id="miniL"></div><p>지도를 탭하면 그곳으로 이동합니다 · 흰 테두리가 지금 화면</p><button id="miniX">닫기</button></div>
 <div id="toast"></div>
 <div id="chips"></div>
@@ -185,6 +188,7 @@
     <label for="nameIn">사장님 성함을 알려 주세요</label>
     <div id="nameRow"><input id="nameIn" maxlength="8" placeholder="예: 김버스" enterkeyhint="go"><b>사장님</b></div>
     <div id="cityRow"></div>
+    <button id="resumeB" type="button" style="display:none"></button>
     <button id="startB" type="submit" disabled>출근하기</button>
   </form>
 </div>
@@ -205,22 +209,22 @@ const won = n => n >= 1e8 ? (n / 1e8).toFixed(2) + '억' : Math.round(n / 1e4).t
 const CITIES = {
   gyeongju: { name: '경주', tag: '1단계 · 지방 소도시', base: 'cities/gyeongju/', start: [129.2105, 35.8420], goal: 1500, money: 3000000,
               gov: '경주시', types: ['blue'], levers: false, gates: [], intro: '터미널·시장·관광지를 이어 보세요.' },
-  sejong:   { name: '세종', tag: '2단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 2000, money: 4000000,
+  sejong:   { name: '세종', tag: '2단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 1700, money: 4000000,
               gov: '세종시', types: ['blue', 'green'], levers: false, needs: 'gyeongju', tune: { BUS_SPEED: 160 }, gates: [],
               intro: '넓은 계획도시입니다. 도로가 뻥 뚫려 버스가 빠르고, 초록 지선버스가 열립니다.' },
-  dongtan:  { name: '동탄', tag: '3단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2500, money: 6000000,
+  dongtan:  { name: '동탄', tag: '3단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2100, money: 6000000,
               gov: '화성시', types: ['blue', 'green', 'red'], levers: false, needs: 'sejong', tune: { BUS_SPEED: 175 },
               gates: [['서울 강남 방면', 127.0880, 37.2290], ['수원 영통 방면', 127.0600, 37.2290], ['병점역 방면', 127.0410, 37.2070], ['오산 방면', 127.0750, 37.1560], ['용인 기흥 방면', 127.1380, 37.2200]],
               intro: '서울·수원으로 출퇴근하는 도시입니다. 빨강 광역버스가 열립니다. 지도 가장자리 ■ 관문과 동탄역·삼성을 이어 보세요.' },
-  geomdan:  { name: '검단', tag: '4단계 · 자라는 신도시', base: 'cities/geomdan/', start: [126.7000, 37.5960], goal: 2700, money: 6000000,
+  geomdan:  { name: '검단', tag: '4단계 · 자라는 신도시', base: 'cities/geomdan/', start: [126.7000, 37.5960], goal: 2300, money: 6000000,
               gov: '인천 서구', types: ['blue', 'green', 'red'], levers: false, needs: 'dongtan', tune: { BUS_SPEED: 175, GROW: [0.6, 0.1, 1.3] },
               gates: [['서울 강서 방면', 126.7440, 37.5680], ['김포 방면', 126.7000, 37.6290], ['청라·서구청 방면', 126.6700, 37.5610], ['검단산단·강화 방면', 126.6410, 37.6000], ['계양·부평 방면', 126.7300, 37.5610]],
               intro: '아직 입주 중인 도시입니다. 첫날 승객은 적지만 매일 10%씩 늘어납니다. 미리 깔아 두세요.' },
-  songdo:   { name: '송도', tag: '5단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2800, money: 5000000,
+  songdo:   { name: '송도', tag: '5단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2500, money: 5000000,
               gov: '인천 연수구', types: ['blue', 'green', 'red'], levers: true, needs: 'geomdan', tune: { BUS_SPEED: 150, GROW: [0.7, 0, 0.7] },
               gates: [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120]],
               intro: '바다를 메운 격자 도시입니다. 임금·예산·요금 조절이 열립니다.' },
-  junggu:   { name: '서울 중구', tag: '6단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 3000, money: 3000000,
+  junggu:   { name: '서울 중구', tag: '6단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 2700, money: 3000000,
               gov: '서울시', types: ['blue', 'green', 'red'], levers: true, gates: BusSim.C.GATES, needs: 'songdo', intro: '마지막 무대입니다. 좁은 도심에서 하루 3,000명에 도전하세요.' },
 };
 const QS = new URLSearchParams(location.search), store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -246,16 +250,35 @@ function bootReady() {
   $('bootMsg').textContent = '준비 완료'; $('bar').style.display = 'none'; $('nameForm').style.display = 'flex';
   let saved = ''; try { saved = localStorage.getItem('bossName') || ''; } catch (e) {}
   $('nameIn').value = saved; $('startB').disabled = !saved.trim();
+  const sv = store.get(SAVE, null);
+  if (sv && sv.sim) { const b = $('resumeB'); b.style.display = ''; b.textContent = `이어하기 · ${sv.sim.day}일차 · ₩${won(sv.sim.money)}`; $('startB').textContent = '새로 시작'; }
 }
 $('nameIn').oninput = () => { $('startB').disabled = !$('nameIn').value.trim(); };
-$('nameForm').onsubmit = e => { e.preventDefault();
-  boss = $('nameIn').value.trim().slice(0, 8); if (!boss) return;
+const SAVE = 'save_' + CITY;
+function begin(resumed) {
   store.set('city', CITY);
   try { localStorage.setItem('bossName', boss); } catch (e) {}
   $('nameIn').blur(); $('boss').textContent = boss + ' 사장님';
   $('boot').style.opacity = 0; setTimeout(() => { $('boot').style.display = 'none'; }, 380);
   started = true; setMode(null);
-  toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.C.START_MONEY)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.<br>${CONF.intro}`, 6000);
+  if (resumed) toast(`<b>${sir()}</b>, 다시 오셨군요.<br>${CONF.name} ${sim.day}일차 · 자금 ₩${won(sim.money)}에서 이어갑니다.<br>버스는 종점에서 다시 출발합니다.`, 5000);
+  else toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.C.START_MONEY)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.<br>${CONF.intro}`, 6000);
+}
+function saveGame() { if (started && sim && sim.state === 'play' && (sim.stops.length || sim.day > 1)) store.set(SAVE, { boss, at: Date.now(), sim: sim.save() }); }
+function dropSave() { try { localStorage.removeItem(SAVE); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+addEventListener('pagehide', saveGame);
+$('nameForm').onsubmit = e => { e.preventDefault();
+  boss = $('nameIn').value.trim().slice(0, 8); if (!boss) return;
+  dropSave();
+  if (!QS.has('seed')) { sim.seed = Math.floor(Math.random() * 1e9); sim.startDay(); }   // a different run of weather and festivals every game
+  begin(false);
+};
+$('resumeB').onclick = () => {
+  const sv = store.get(SAVE, null); if (!sv) return;
+  boss = (sv.boss || $('nameIn').value.trim() || '김버스').slice(0, 8);
+  if (!sim.load(sv.sim)) { dropSave(); $('resumeB').style.display = 'none'; $('bootMsg').textContent = '저장한 판을 불러오지 못했습니다. 새로 시작해 주세요.'; return; }
+  begin(true);
 };
 const NAMES = { projection: '지도 좌표', roads: '도로망', demand: '승객 수요' };
 Promise.all(['projection', 'roads', 'demand'].map(n => fetch(CONF.base + 'data/' + n + '.json').then(r => r.json()).then(j => { boot.step(NAMES[n] + ' 불러옴'); return j; }))).then(([p, roads, demand]) => {
@@ -559,14 +582,16 @@ function drawCars() {
 // ---- mini map: land use of every building, lines, stops and the current view
 const MINI = { img: null, t: 0, big: false,
   CATS: [['res', '주거', '#d28e05'], ['com', '상업·업무', '#e24d8b'], ['edu', '교육', '#338ced'], ['pub', '공공', '#9887ef'], ['ind', '산업', '#e76624'], ['etc', '기타', '#8e8e9a']] };
+function miniShow(on) { $('mini').style.display = on ? 'block' : 'none'; const t = $('miniT'); t.style.display = 'block'; t.textContent = on ? '×' : '🗺'; t.classList.toggle('off', !on); }
 function loadMini() {
   const m = proj.minimap; if (!m) return;
   const im = new Image();
-  im.onload = () => { MINI.img = im; for (const id of ['mini', 'miniC']) { $(id).width = m.w; $(id).height = m.h; } $('mini').style.display = 'block'; drawMini(); };
+  im.onload = () => { MINI.img = im; for (const id of ['mini', 'miniC']) { $(id).width = m.w; $(id).height = m.h; } miniShow(!store.get('miniOff', false)); drawMini(); };
   im.src = CONF.base + m.file;
   const tot = Object.values(m.counts).reduce((a, b) => a + b, 0) || 1;
   $('miniL').innerHTML = MINI.CATS.filter(c => m.counts[c[0]]).map(c => `<span><i style="background:${c[2]}"></i>${c[1]}<small>${Math.round(m.counts[c[0]] / tot * 100)}%</small></span>`).join('');
   $('miniT').textContent = CONF.name + ' 용도 지도';
+  $('miniT').onclick = () => { const off = $('mini').style.display !== 'none'; store.set('miniOff', off); miniShow(!off); };
   $('mini').addEventListener('click', () => { MINI.big = true; $('miniBig').style.display = 'flex'; drawMini(); });
   $('miniX').addEventListener('click', () => { MINI.big = false; $('miniBig').style.display = 'none'; });
   $('miniC').addEventListener('click', e => { const r = $('miniC').getBoundingClientRect(), k = m.w / r.width / m.scale;
@@ -835,11 +860,11 @@ function makeLights() {
 let LAMPS = null;
 function makeLamps() {
   const out = [];
-  for (const e of sim.edges) { if (!e.major || e.tun) continue;
-    for (let d = 20 + (e.i * 13) % 25; d < e.len; d += 45) {
+  for (const e of sim.edges) { if (e.tun) continue; const gap = e.major ? 45 : 80;
+    for (let d = 20 + (e.i * 13) % 25; d < e.len; d += gap) {
       let k = 1; while (k < e.cm.length - 1 && e.cm[k] < d) k++;
       const f = (d - e.cm[k - 1]) / ((e.cm[k] - e.cm[k - 1]) || 1);
-      out.push({ x: e.x[k - 1] + (e.x[k] - e.x[k - 1]) * f, y: e.y[k - 1] + (e.y[k] - e.y[k - 1]) * f, fy: e.fy[k - 1] + (e.fy[k] - e.fy[k - 1]) * f });
+      out.push({ x: e.x[k - 1] + (e.x[k] - e.x[k - 1]) * f, y: e.y[k - 1] + (e.y[k] - e.y[k - 1]) * f, fy: e.fy[k - 1] + (e.fy[k] - e.fy[k - 1]) * f, s: e.major ? 1 : 0.6 });
     }
   }
   return out.filter(l => !hidden(l.x, l.y, l.fy));
@@ -857,7 +882,7 @@ function drawNight(vx0, vy0, vx1, vy1, px) {
   if (cam.z >= 0.3) { const R = 13, a = Math.min(1, (n.dark - 0.15) / 0.5);
     ctx.fillStyle = `rgba(255,214,130,${(0.16 * a).toFixed(3)})`;
     for (const l of LAMPS) { if (l.x < vx0 || l.x > vx1 || l.y < vy0 || l.y > vy1) continue;
-      ctx.beginPath(); ctx.ellipse(l.x, l.y, R, R * 0.55, 0, 0, 7); ctx.fill(); }
+      ctx.beginPath(); ctx.ellipse(l.x, l.y, R * l.s, R * 0.55 * l.s, 0, 0, 7); ctx.fill(); }
     ctx.fillStyle = `rgba(255,236,170,${a.toFixed(2)})`;
     for (const l of LAMPS) { if (l.x < vx0 || l.x > vx1 || l.y < vy0 || l.y > vy1) continue; ctx.fillRect(l.x - 1, l.y - 7, 2, 2); }
   }
@@ -886,7 +911,7 @@ function drawFest(px, vis) {
     ctx.beginPath(); ctx.ellipse(f.x, f.y, rx * (0.35 + 0.65 * a), ry * (0.35 + 0.65 * a), 0, 0, 7);
     ctx.strokeStyle = now ? '#f4d840' : '#c8c8d0'; ctx.globalAlpha = now ? 1 - a : 0.7; ctx.lineWidth = 3 * px; ctx.setLineDash(now ? [] : [6 * px, 5 * px]); ctx.stroke();
     ctx.setLineDash([]); ctx.globalAlpha = 1;
-    const t = (now ? '🎪 ' : '내일 🎪 ') + f.name + ' 축제';
+    const t = (now ? '🎪 ' : '내일 🎪 ') + f.name + ' ' + (sim.festName ? sim.festName(now ? sim.day : sim.day + 1) : '축제');
     ctx.font = `bold ${13 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const w = ctx.measureText(t).width + 12 * px, y = f.y - 52 * px;
     ctx.fillStyle = now ? '#f4d840' : '#3a3a44'; ctx.fillRect(f.x - w / 2, y - 10 * px, w, 20 * px);
@@ -928,9 +953,10 @@ function hud() {
   $('dayn').textContent = sim.day + '일차 ' + sim.C.WEATHER[sim.weather][1] + (sim.fest ? '🎪' : '');
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
-    if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost;
+    if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost; saveGame();
       toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + `<br>오늘 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + sim.fest.name + ' 축제' : ''} · 내일 ${C.WEATHER[sim.forecast][1]}${sim.festNext ? ' 🎪 ' + sim.festNext.name : ''}` + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
+      dropSave();
       $('overT').textContent = ev.type === 'win' ? '🎉 클리어!' : '💸 파산';
       const who = boss + ' 사장님, ';
       $('overP').textContent = ev.type === 'win'
@@ -1114,7 +1140,7 @@ function infoHTML(tab) {
       ${tiles([['A · B등급', '+₩300 · 150/명'], ['C등급', '정산 없음'], ['D등급', '과징금 ' + won(15e4)]])}
       <div class="row" style="margin-top:6px"><span class="dim">누적 지원금 − 과징금</span><b>${delta(g.total)}</b></div></div>
     <h2>요금 조정 신청 <span class="dim">· 한 번에 ±₩${C.FARE_REQ_MAX}</span></h2><div class="card">${step('fare', '₩' + req.toLocaleString(), C.FARE_STEP)}
-      ${scale(C.FARE_MIN, C.FARE_MAX, req, { ghost: sim.fareReq === null ? undefined : sim.fare, ticks: [[C.FARE]], labels: [[C.FARE_MIN, '1,500'], [C.FARE, '기준 2,500'], [C.FARE_MAX, '4,000']] })}
+      ${scale(C.FARE_MIN, C.FARE_MAX, req, { ghost: sim.fareReq === null ? undefined : sim.fare, ticks: [[C.FARE]], labels: [[C.FARE_MIN, C.FARE_MIN.toLocaleString()], [C.FARE, '기준 ' + C.FARE.toLocaleString()], [C.FARE_MAX, C.FARE_MAX.toLocaleString()]] })}
       <div class="legend"><span><i class="mk inl"></i> ${sim.fareReq === null ? '현재 인가 요금' : '신청 요금'}</span>${sim.fareReq === null ? '' : `<span><i class="mk ghost inl"></i> 현재 ₩${sim.fare.toLocaleString()}</span>`}</div>
       <div class="fx"><div><small>상태</small><b>${sim.fareReq === null ? '– 신청 없음' : (sim.fareReq > sim.fare ? '▲ 인상' : '▼ 인하') + ' 신청 중'}</b><span class="dim">${sim.fareReq === null ? '' : '오늘 자정에 결정'}</span></div>
         <div><small>${sim.fareReq === null ? '지금 요금의 승객 수요' : '승인되면 승객 수요'}</small><b>${sim.fareReq === null ? pct(sim.fareF) : pct(Math.pow(sim.fare / sim.fareReq, C.FARE_ELAST))}</b><span class="dim">${sim.fareReq === null ? '기준 요금 대비' : '지금 대비'}</span></div></div>
