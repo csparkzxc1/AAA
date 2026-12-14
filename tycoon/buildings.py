@@ -225,6 +225,32 @@ def regularise(poly, view, max_area=600.0, min_fill=0.72):
     return orient(out, 1.0) if out.is_valid and out.area >= 8 else None
 
 
+def align(poly, view, max_area=6000.0, min_share=0.7, tol=9.0):
+    """Larger right-angled footprints keep their shape but are turned (at most 22.5 deg, about the
+    centroid) so that their walls run along the clean pixel directions, like regularise() does
+    for small ones. Returns None when the outline has no dominant pair of directions."""
+    if poly.area > max_area:
+        return None
+    ring = np.asarray(poly.exterior.coords)
+    e = ring[1:] - ring[:-1]
+    ln = np.hypot(e[:, 0], e[:, 1])
+    if ln.sum() <= 0:
+        return None
+    ang = np.arctan2(e @ view.look, e @ view.right)            # in the (right, look) frame
+    q = np.pi / 2
+    # length-weighted mean direction modulo 90 deg
+    m = np.arctan2((ln * np.sin(4 * ang)).sum(), (ln * np.cos(4 * ang)).sum()) / 4
+    dev = np.abs((ang - m + q / 2) % q - q / 2)
+    if ln[dev < np.radians(tol)].sum() < min_share * ln.sum():
+        return None
+    turn = round(m / (np.pi / 4)) * (np.pi / 4) - m              # to the nearest multiple of 45 deg
+    if abs(turn) < np.radians(1.0):
+        return None
+    sgn = 1.0 if (view.right[0] * view.look[1] - view.right[1] * view.look[0]) > 0 else -1.0
+    out = affinity.rotate(poly, sgn * turn, origin="centroid", use_radians=True)
+    return orient(out, 1.0) if out.is_valid else None
+
+
 def prepare(feats, view, landuse):
     """-> list of building dicts ready to draw (unsorted)."""
     feats = [(t, g, i) for t, g, i in feats
@@ -268,7 +294,7 @@ def prepare(feats, view, landuse):
                 continue
             poly = orient(poly, 1.0)
             if REGULAR and not is_part and bid not in with_parts and not t.get("name"):
-                poly = regularise(poly, view) or poly
+                poly = regularise(poly, view) or align(poly, view) or poly
             out.append(dict(id=bid, parent=t.get("parent"), name=t.get("name", ""), cls=cls, poly=poly, h=h, min_h=min_h, style=style,
                             col=colours(style, r, apt_scheme(anchor, h) if style == "apt" else None), r=r, src=src,
                             cat=category(cls, style, h, area, zone),
@@ -328,6 +354,9 @@ class Painter:
         self.dd = ImageDraw.Draw(self.dimg)
         self.wimg = Image.new("L", (scene.shape[1], scene.shape[0]), 0)    # 255 on wall pixels, 0 on roofs (for night lights)
         self.wd = ImageDraw.Draw(self.wimg)
+        self.simg = Image.new("L", (scene.shape[1], scene.shape[0]), 0)    # 255 where a taller neighbour shades a roof
+        self.sd = ImageDraw.Draw(self.simg)
+        self.tree = None
 
     def screen(self, xy):
         """metres -> (integer flat px, terrain height px per vertex)"""
@@ -364,6 +393,7 @@ class Painter:
             dd.polygon(quad, fill=depth)
             wpx, hpx = abs(gx[j] - gx[i]), int(min(by[i] - ty[i], by[j] - ty[j]))
             self.wd.polygon(quad, fill=255 if hpx >= 5 and wpx >= 3 else 0)
+            self.sd.polygon(quad, fill=0)
             side = col.get("apt") and elen[i] < 17.0 and elen[i] < 0.6 * elen.max()     # windowless gable wall
             if self.textured and stripes and col["stripe"] and wpx >= 3 and not side:
                 pitch = col["pitch"]
@@ -400,6 +430,7 @@ class Painter:
         d.polygon(roof, fill=P[col["roof"]], outline=P[col["edge"]])
         dd.polygon(roof, fill=depth)
         self.wd.polygon(roof, fill=0)
+        self.sd.polygon(roof, fill=0)
         return zref, depth
 
     def zref_of(self, ring):
@@ -428,6 +459,8 @@ class Painter:
         top = self.terr.top
         to_roof = lambda xy: [(int(x), int(y) + top - zref - int(round(h * ZS)))
                               for x, y in np.rint(self.view.ground(xy)).astype(int)]
+        if self.textured and self.tree is not None and b["min_h"] <= 0:
+            self.roof_shadow(b, poly, h, to_roof)
         for hole in poly.interiors:                               # courtyards
             if Polygon(hole).area > 30:
                 self.d.polygon(to_roof(np.asarray(hole.coords)[:-1]), fill=P["grey1"], outline=P[col["edge"]])
@@ -483,8 +516,35 @@ class Painter:
             tank = dict(wall=("yellow", "orange1") if b["r"][1] < 0.6 else ("water2", "water1"), roof="white", edge="grey2", stripe=None, pitch=0)
             self.circle((c.x, c.y), 1.3, tank, h + 2.2, h, zref, depth)
 
+    def roof_shadow(self, b, poly, h, to_roof, length=0.9, cap=80.0):
+        """Mark the part of this roof that taller neighbours shade (same light as shadow_mask)."""
+        tree, polys, hs = self.tree
+        for k in tree.query(poly.buffer(cap)):
+            dh = hs[k] - h
+            if dh < 4.0 or polys[k] is b["poly"]:
+                continue
+            ring = np.asarray(polys[k].exterior.coords)
+            hull = shapely.MultiPoint(np.vstack([ring, ring + self.sdir * min(dh * length, cap)])).convex_hull
+            part = hull.intersection(poly) if hull.geom_type == "Polygon" else None
+            for q in getattr(part, "geoms", [part] if part is not None else []):
+                if q.geom_type == "Polygon" and q.area > 4:
+                    self.sd.polygon(to_roof(np.asarray(q.exterior.coords)[:-1]), fill=255)
+
     def finish(self, scene, depth):
         arr = np.asarray(self.img).copy()
+        sm = np.asarray(self.simg) > 0
+        if sm.any():                                   # shaded roofs: each colour to the nearest darker palette colour
+            pal = np.array(list(P.values()), np.int32)
+            px = arr[sm].astype(np.int32)
+            key = px[:, 0] << 16 | px[:, 1] << 8 | px[:, 2]
+            uniq, inv = np.unique(key, return_inverse=True)
+            lut = np.zeros((len(uniq), 3), np.uint8)
+            for n, u in enumerate(uniq):
+                c = np.array([u >> 16, (u >> 8) & 255, u & 255])
+                t = c * 0.68
+                dark = pal[pal.sum(1) < c.sum() - 20]
+                lut[n] = dark[((dark - t) ** 2).sum(1).argmin()] if len(dark) else c
+            arr[sm] = lut[inv]
         bd = np.asarray(self.dimg)
         hide = (bd >= 0) & (depth > bd + 3)        # terrain nearer to the camera than the building
         arr[hide] = scene[hide]
@@ -495,6 +555,12 @@ class Painter:
 
 def draw(scene, depth, blds, view, terr, textured, extra=()):
     p = Painter(scene, view, terr, textured)
+    real = [b for b in blds if "sprite" not in b and b.get("min_h", 0) <= 0]
+    if textured and real:
+        d = view.right * 0.9 - view.look * 0.45
+        p.sdir = d / np.hypot(*d)
+        polys = [b["poly"] for b in real]
+        p.tree = (shapely.STRtree(polys), polys, np.array([b["h"] for b in real]))
     items = sorted(list(blds) + list(extra), key=lambda b: b["key"])
     for b in items:
         if "sprite" in b:

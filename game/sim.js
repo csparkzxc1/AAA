@@ -41,6 +41,10 @@
     },
     RED_LOCAL: 0.3,        // share of ordinary in-town riders willing to pay the express fare when red is their only bus
     XFER_FARE: 0.5,        // a transfer rider pays this share of a fare to the second line (the feeder earns its keep)
+    // residents' requests: connect a housing area with a named place before the deadline for a reward
+    REQ: true, REQ_MAX: 2, REQ_EVERY: 0.45, REQ_DAYS: 2, REQ_BASE: 300000, REQ_KM: 150000, REQ_CAP: 900000,
+    MILES: [[0.25, 200000], [0.5, 300000], [0.75, 500000]],      // share of the goal reached in one day -> one-off bonus
+    XFER2: 0.25,           // ... and one that needs two transfers this share
     XFER: 0.5,             // a trip that needs one transfer attracts this share of a direct trip's riders
     GROW: null,
     // weather of the day: [name, icon, chance, demand, bus speed, patience]
@@ -95,7 +99,7 @@
         for (let k = 0; k < cm.length; k++) cm[k] *= s;
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (let k = 0; k < x.length; k++) { x0 = Math.min(x0, x[k]); x1 = Math.max(x1, x[k]); y0 = Math.min(y0, y[k]); y1 = Math.max(y1, y[k]); }
-        const ed = { i, a: e[0], b: e[1], len: e[2], major: e[3], tun: e[4], fx, fy, x, y, cm, x0, y0, x1, y1,
+        const ed = { i, a: e[0], b: e[1], len: e[2], major: e[3], tun: e[4], w: e[6] || (e[3] ? 15 : 6), fx, fy, x, y, cm, x0, y0, x1, y1,
                      cost: e[2] * (e[3] ? 1 : C.MINOR_ROAD_PENALTY) };
         A.adj.push(ed); B.adj.push(ed);
         return ed;
@@ -120,6 +124,7 @@
       this.weather = 'clear'; this.forecast = 'clear'; this.fest = null; this.festNext = null;
       this.tune();
       this.nextStop = 0; this.nextLine = 0; this.byId = new Map();
+      this.reqs = []; this.reqN = 0; this.reqT = 40; this.reqTick = 0; this.reqDone = 0; this.mile = 0;
       for (const d of this.demand) d.stop = null;
       this.pairs = [];
     }
@@ -365,17 +370,41 @@
       const path = this.buildPath(ids0, line.type);
       if (!path) return '도로로 연결할 수 없습니다';
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
-      line.stops = ids.slice(); line.path = path; line.loop = loop;
+      line.stops = ids.slice(); line.path = path; line.loop = loop; if (!loop) line.both = false;
       for (const id of ids) this.stopOf(id).lines.push(line);
       let k = 0;
       for (const b of this.buses) if (b.line === line) {
-        const atEnd = !loop && k % 2 === 1, at = loop ? Math.floor(vdc(k) * ids.length) : atEnd ? ids.length - 1 : 0; k++;
-        b.idx = at; b.dir = atEnd ? -1 : 1; b.d = path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0;
+        const atEnd = !loop && k % 2 === 1, at = loop ? Math.floor(vdc(line.both ? k >> 1 : k) * ids.length) : atEnd ? ids.length - 1 : 0; k++;
+        b.idx = at; b.dir = (atEnd || (loop && line.both && (k - 1) % 2 === 1)) ? -1 : 1; b.d = path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0;
       }
       this.rebuildPairs();
       return null;
     }
 
+    /** 'open' = there and back, 'loop' = round one way, 'both' = round in both directions */
+    setRun(line, run) {
+      if (run !== 'open' && line.stops.length < 3) return '순환 노선은 정류장이 3개 이상 필요합니다';
+      line.both = run === 'both';
+      return this.setLineStops(line, run === 'open' ? line.stops.slice() : line.stops.concat(line.stops[0]));
+    }
+    /** what changing a line to another bus type costs (negative = money back) */
+    typeCost(line, type) { const d = (C.TYPES[type].cost - this.T(line).cost) * line.buses; return d > 0 ? d : d * C.REFUND; }
+    setLineType(line, type) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      const T = C.TYPES[type];
+      if (!T || type === line.type) return null;
+      if (T.maxStops && line.stops.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
+      const ids0 = line.loop ? line.stops.concat(line.stops[0]) : line.stops, path = this.buildPath(ids0, type);
+      if (!path) return '도로로 연결할 수 없습니다';
+      const cost = this.typeCost(line, type);
+      if (cost > this.money) return '자금이 부족합니다';
+      if (cost > 0) { this.money -= cost; this.dayCost += cost; this.led.bus += cost; } else if (cost < 0) this.refund(-cost);
+      const same = this.lines.filter(l => l.type === type);
+      line.type = type; line.color = T.colors.find(c => !same.some(l => l.color === c)) || T.colors[same.length % T.colors.length];
+      for (const b of this.buses) if (b.line === line) b.cap = T.cap;
+      this.notice(`${line.no}번 노선을 ${T.name}버스로 변경`);
+      return this.setLineStops(line, ids0);
+    }
     removeLine(line) {
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
       this.refund(line.buses * this.T(line).cost * C.REFUND);
@@ -402,21 +431,71 @@
       if (this.money < cost) return '자금이 부족합니다';
       this.money -= cost; this.dayCost += cost; this.led.bus += cost;
       // spread new buses over the terminals / directions
-      const n = line.stops.length, atEnd = !line.loop && line.buses % 2 === 1, at = line.loop ? Math.floor(vdc(line.buses) * n) : atEnd ? n - 1 : 0;
-      this.buses.push({ line, idx: at, dir: atEnd ? -1 : 1, d: line.path.stopD[at], dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: ++this.hires,
+      const n = line.stops.length, atEnd = !line.loop && line.buses % 2 === 1, at = line.loop ? Math.floor(vdc(line.both ? line.buses >> 1 : line.buses) * n) : atEnd ? n - 1 : 0;
+      this.buses.push({ line, idx: at, dir: (atEnd || (line.both && line.buses % 2 === 1)) ? -1 : 1, d: line.path.stopD[at], dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: ++this.hires,
         driver: { name: C.SURNAMES[(this.hires * 7 + 3) % C.SURNAMES.length] + C.GIVEN[(this.hires * 11 + 5) % C.GIVEN.length], hired: this.day, pax: 0, today: 0 } });
       line.buses++;
       return null;
+    }
+
+    // ---- residents' requests
+    /** both ends lie within reach of a stop and a running line (or lines with transfers) joins those stops */
+    linked(from, to) {
+      const a = from.stop, b = to.stop;
+      if (!a || !b || a === b || !a.reach) return false;
+      if (!(a.reach.includes(b) || a.via.has(b) || a.via2.has(b))) return false;
+      return a.lines.some(l => l.buses > 0) && b.lines.some(l => l.buses > 0);
+    }
+    newRequest() {
+      if (!this._reqR) { this._reqR = this.demand.filter(d => d.t === 'r').sort((a, b) => b.w0 - a.w0).slice(0, 80); this._reqD = this.demand.filter(d => d.t === 'h' && d.name); }
+      const R = this._reqR, D = this._reqD, n = ++this.reqN;
+      if (!R.length || !D.length) return null;
+      for (let k = 0; k < 40; k++) {
+        const from = R[Math.floor(hash01(this.seed + n * 7919 + k * 131 + 1) * R.length)], to = D[Math.floor(hash01(this.seed + n * 104729 + k * 137 + 2) * D.length)];
+        const dist = Math.hypot((from.fx - to.fx) * this.mx, (from.fy - to.fy) * this.my);
+        if (dist < 700 || dist > 3500 || this.reqs.some(q => q.from === from || q.to === to) || this.linked(from, to)) continue;
+        const q = { id: n, from, to, dist, due: this.day + C.REQ_DAYS, reward: Math.min(C.REQ_CAP, Math.round((C.REQ_BASE + C.REQ_KM * dist / 1000) / 1e5) * 1e5) };
+        this.reqs.push(q);
+        this.notice(`주민 요청 ${q.id}호: 주거지 ↔ ${to.name} 버스 연결 (보상 ₩${q.reward / 1e4}만, ${q.due}일차까지)`, 'info');
+        this.events.push({ type: 'req', q });
+        return q;
+      }
+      return null;
+    }
+    stepRequests(dt) {
+      if (this.t >= this.reqT) { this.reqT = this.t + C.DAY_SEC * C.REQ_EVERY; if (this.reqs.length < C.REQ_MAX && this.stops.length) this.newRequest(); }
+      if ((this.reqTick += dt) < 1) return;
+      this.reqTick = 0;
+      for (const q of this.reqs.slice()) if (this.linked(q.from, q.to)) {
+        this.reqs.splice(this.reqs.indexOf(q), 1); this.reqDone++;
+        this.money += q.reward; this.dayIncome += q.reward; this.led.subsidy += q.reward;
+        this.notice(`주민 요청 ${q.id}호 해결: ${q.to.name} 연결 — 보상 ₩${q.reward / 1e4}만`, 'good');
+        this.events.push({ type: 'reqDone', q });
+      }
+      while (this.mile < C.MILES.length && this.today >= C.GOAL * C.MILES[this.mile][0]) {
+        const [f, bonus] = C.MILES[this.mile++];
+        this.money += bonus; this.dayIncome += bonus; this.led.subsidy += bonus;
+        this.notice(`하루 승객 ${Math.round(C.GOAL * f).toLocaleString()}명 돌파 — 시 장려금 ₩${bonus / 1e4}만`, 'good');
+        this.events.push({ type: 'mile', n: Math.round(C.GOAL * f), bonus, next: this.mile < C.MILES.length ? Math.round(C.GOAL * C.MILES[this.mile][0]) : C.GOAL });
+      }
+    }
+    expireRequests() {
+      for (const q of this.reqs.slice()) if (q.due < this.day) {
+        this.reqs.splice(this.reqs.indexOf(q), 1);
+        this.notice(`주민 요청 ${q.id}호 기한 만료: ${q.to.name} 연결이 이루어지지 않았습니다`, 'bad');
+        this.events.push({ type: 'reqFail', q });
+      }
     }
 
     // ---- save / resume
     /** a plain-JSON snapshot. Waiting riders and bus positions are not kept: on load the buses
      *  restart empty from their terminals at the saved time of day. */
     save() {
-      const lineOut = l => ({ id: l.id, type: l.type, color: l.color, loop: l.loop, stops: l.stops, pax: l.pax, income: l.income, cost: l.cost, last: l.last });
+      const lineOut = l => ({ id: l.id, type: l.type, color: l.color, loop: l.loop, both: !!l.both, stops: l.stops, pax: l.pax, income: l.income, cost: l.cost, last: l.last });
       return { v: 1, seed: this.seed, money: this.money, t: this.t, day: this.day, today: this.today, lost: this.lost, dayIncome: this.dayIncome, dayCost: this.dayCost,
         history: this.history, best: this.best, xfers: this.xfers, led: this.led, gov: this.gov, hires: this.hires, wage: this.wage, maint: this.maint, promo: this.promo,
-        fare: this.fare, fareReq: this.fareReq, strike: this.strike, rs: this.rs, nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
+        fare: this.fare, fareReq: this.fareReq, strike: this.strike, rs: this.rs, reqN: this.reqN, reqT: this.reqT, reqDone: this.reqDone, mile: this.mile,
+        reqs: this.reqs.map(q => ({ id: q.id, from: this.demand.indexOf(q.from), to: this.demand.indexOf(q.to), dist: q.dist, due: q.due, reward: q.reward })), nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
         stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay })),
         lines: this.lines.map(lineOut),
         buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver })) };
@@ -435,18 +514,19 @@
         for (const q of o.lines) {
           const ids0 = q.loop ? q.stops.concat(q.stops[0]) : q.stops, path = this.buildPath(ids0, q.type);
           if (!path) throw 0;
-          const line = { id: q.id, no: q.id + 1, type: q.type, color: q.color, loop: !!q.loop, stops: q.stops.slice(), path, buses: 0, pax: q.pax || 0, income: q.income || 0, cost: q.cost || 0, last: q.last || null };
+          const line = { id: q.id, no: q.id + 1, type: q.type, color: q.color, loop: !!q.loop, both: !!q.both, stops: q.stops.slice(), path, buses: 0, pax: q.pax || 0, income: q.income || 0, cost: q.cost || 0, last: q.last || null };
           this.lines.push(line);
           for (const id of line.stops) this.stopOf(id).lines.push(line);
         }
         for (const q of o.buses) {
           const line = this.lines.find(l => l.id === q.line); if (!line) throw 0;
-          const n = line.stops.length, atEnd = !line.loop && line.buses % 2 === 1, at = line.loop ? Math.floor(vdc(line.buses) * n) : atEnd ? n - 1 : 0;
-          this.buses.push({ line, idx: at, dir: atEnd ? -1 : 1, d: line.path.stopD[at], dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: q.no, driver: q.driver });
+          const n = line.stops.length, atEnd = !line.loop && line.buses % 2 === 1, at = line.loop ? Math.floor(vdc(line.both ? line.buses >> 1 : line.buses) * n) : atEnd ? n - 1 : 0;
+          this.buses.push({ line, idx: at, dir: (atEnd || (line.both && line.buses % 2 === 1)) ? -1 : 1, d: line.path.stopD[at], dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: q.no, driver: q.driver });
           line.buses++;
         }
-        for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue']) if (o[k] !== undefined) this[k] = o[k];
+        for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue', 'reqN', 'reqT', 'reqDone', 'mile']) if (o[k] !== undefined) this[k] = o[k];
         this.led = Object.assign(this.newLedger(), this.led);
+        this.reqs = (o.reqs || []).map(q => Object.assign({}, q, { from: this.demand[q.from], to: this.demand[q.to] })).filter(q => q.from && q.to);
         const keep = this.gov.notices.slice(); this.strike = !!o.strike; this.startDay(); this.gov.notices = keep;      // weather and festival of the saved day, without repeating its notices
         this.assignDemand(); this.rebuildPairs();
         for (const b of this.buses) this.place(b);
@@ -487,9 +567,13 @@
           for (const g of q) a.waiting -= g.n;
           a.wait.delete(dest);
         }
-        a.reach = [...reach]; a.via = via;
+        a.reach = [...reach]; a.via = via; a.via2 = new Map();
         a.Oreach = a.reach.reduce((s, b) => s + b.O, 0); a.Treach = a.reach.reduce((s, b) => s + T(b), 0);
         for (const b of via.keys()) { a.Oreach += C.XFER * b.O; a.Treach += C.XFER * T(b); }
+      }
+      for (const a of this.stops) {                                             // a -> x, then x's own one-transfer trips
+        const rs = new Set(a.reach);
+        for (const x of a.reach) for (const b of x.via.keys()) if (b !== a && !rs.has(b) && !a.via.has(b) && !a.via2.has(b)) a.via2.set(b, x);
       }
       const rate = (a, b, k, aG, bG) => ({
         a, b, acc: old.get(a.id + '>' + b.id) || 0,
@@ -503,6 +587,7 @@
           this.pairs.push(rate(a, b, sh.every(l => l.type === 'red') ? C.RED_LOCAL : 1, red ? a.G : 0, red ? b.G : 0));
         }
         for (const [b, x] of a.via) this.pairs.push(Object.assign(rate(a, b, C.XFER, 0, 0), { via: x }));
+        for (const [b, x] of a.via2) this.pairs.push(Object.assign(rate(a, b, C.XFER2, 0, 0), { via: x }));
       }
     }
 
@@ -542,6 +627,7 @@
         else if (b.dwell > 0) { b.halt = false; b.dwell -= dt; }
         else {
           b.halt = false;
+          if (L.loop && b.dir < 0 && b.idx === 0) { b.idx = L.stops.length; b.d = P.len; }      // a loop run backwards: wrap to the far end
           const target = P.stopD[b.idx + b.dir];
           b.d += b.dir * C.BUS_SPEED * this.T(L).speed * this.speedF * dt;
           if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; if (L.loop && b.idx >= L.stops.length) { b.idx = 0; b.d = 0; } this.arrive(b); }
@@ -555,6 +641,7 @@
       this.money -= run; this.dayCost += run;
       this.t += dt;
       if (this.today > this.best) this.best = this.today;
+      if (C.REQ) this.stepRequests(dt);
       if (this.today >= C.GOAL) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
       if (this.money < 0) { this.state = 'lose'; this.events.push({ type: 'lose' }); return; }
       if (this.t >= this.day * C.DAY_SEC) {
@@ -592,7 +679,7 @@
         if (this.repairDue) { this.led.maint += this.repairDue; this.pendingCost = this.repairDue; this.repairDue = 0; }
         this.history.push(rec); this.events.push({ type: 'day', rec });
         for (const l of this.lines) { l.last = { pax: l.pax, net: l.income - l.cost }; l.pax = l.income = l.cost = 0; }
-        this.day++; const g0 = this.growF; this.startDay(); if (C.GROW) { if (this.growF > g0) this.notice(`새 아파트 입주로 승객 수요가 늘었습니다 (입주율 ${Math.round(this.growF * 100)}%)`, 'good'); }
+        this.day++; if (C.REQ) this.expireRequests(); const g0 = this.growF; this.startDay(); if (C.GROW) { if (this.growF > g0) this.notice(`새 아파트 입주로 승객 수요가 늘었습니다 (입주율 ${Math.round(this.growF * 100)}%)`, 'good'); }
         this.today = 0; this.dayIncome = 0; this.dayCost = this.pendingCost || 0; this.pendingCost = 0; this.lost = 0;
       }
     }
@@ -605,17 +692,24 @@
       if (b.xfer.length) b.xfer = b.xfer.filter(g => {
         if (g.at !== here.id) return true;
         b.load -= g.n;
-        if (this.byId.has(g.fin) && here.reach.includes(this.stopOf(g.fin))) {
+        const fin = this.byId.get(g.fin);
+        if (fin && here.reach.includes(fin)) {
           let q = here.wait.get(g.fin);
           if (!q) here.wait.set(g.fin, q = []);
           q.push({ n: g.n, t: this.t, free: true }); here.waiting += g.n; this.xfers += g.n;
+        } else if (fin && here.via.has(fin)) {                                  // a second change still to come
+          const x = here.via.get(fin); let q = here.wait.get(x.id);
+          if (!q) here.wait.set(x.id, q = []);
+          q.push({ n: g.n, t: this.t, free: true, fin: g.fin }); here.waiting += g.n; this.xfers += g.n;
         }
         return false;
       });
-      if (L.loop) b.dir = 1; else if (b.idx === 0) b.dir = 1; else if (b.idx === n - 1) b.dir = -1;
+      if (L.loop) { if (!L.both) b.dir = 1; } else if (b.idx === 0) b.dir = 1; else if (b.idx === n - 1) b.dir = -1;
+      const half = L.loop && L.both && this.buses.some(o => o.line === L && o.dir !== b.dir);   // riders take the shorter way round
       // board everybody whose (next) destination lies ahead on this line (a loop reaches every other stop)
       for (let k = 1; k < n && b.load < b.cap; k++) {
-        const i = L.loop ? (b.idx + k) % n : b.idx + k * b.dir;
+        if (half && k > n / 2) break;
+        const i = L.loop ? ((b.idx + k * b.dir) % n + n) % n : b.idx + k * b.dir;
         if (i < 0 || i >= n) break;
         const dest = L.stops[i], q = here.wait.get(dest);
         // in-town riders with a cheaper bus to the same stop let the express pass

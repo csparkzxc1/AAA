@@ -36,10 +36,11 @@
   #panel { position: fixed; left: 8px; right: 8px; bottom: calc(118px + env(safe-area-inset-bottom)); display: none;
     background: rgba(21,21,28,.94); border: 2px solid #4a4a55; border-radius: 10px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
   #pBtns { display: flex; gap: 6px; margin-top: 7px; }
-  #pBtns button { flex: 1; height: 40px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-size: 13px; font-weight: 700; }
+  #pBtns button { flex: 1; min-width: 0; padding: 0 2px; line-height: 1.15; height: 44px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-size: 13px; font-weight: 700; }
   #pBtns button.go { background: #f4d840; color: #15151c; }
   #pBtns button.del { background: #c03a2c; }
   #pBtns button:disabled { opacity: .4; }
+  #pBtns button small { font-weight: 500; font-size: 10.5px; }
   #pBtns button.ty { border: 3px solid transparent; line-height: 1.25; height: 48px; } #pBtns button.ty.on { border-color: #fff; }
   #pBtns button.ty small { font-weight: 500; }
   .pos { color: #7ec454; } .neg { color: #ff6b5e; }
@@ -225,7 +226,7 @@ const CITIES = {
               gates: [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120]],
               intro: '바다를 메운 격자 도시입니다. 임금·예산·요금 조절이 열립니다.' },
   junggu:   { name: '서울 중구', tag: '6단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 2700, money: 3000000,
-              gov: '서울시', types: ['blue', 'green', 'red'], levers: true, gates: BusSim.C.GATES, needs: 'songdo', intro: '마지막 무대입니다. 좁은 도심에서 하루 3,000명에 도전하세요.' },
+              gov: '서울시', types: ['blue', 'green', 'red'], levers: true, gates: BusSim.C.GATES, needs: 'songdo', intro: '마지막 무대입니다. 좁은 도심에서 하루 2,700명에 도전하세요.' },
 };
 const QS = new URLSearchParams(location.search), store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const cleared = store.get('cleared', []);
@@ -422,7 +423,8 @@ function carPlace(c) {
   const f = (c.d - cm[k - 1]) / ((cm[k] - cm[k - 1]) || 1), dfx = (e.fx[k] - e.fx[k - 1]) * c.dir, dfy = (e.fy[k] - e.fy[k - 1]) * c.dir;
   const gx = dfx * sim.mx, gy = dfy * sim.my, n = Math.hypot(gx, gy) || 1, off = 2.6 / sim.mx;                     // keep right, 2.6 m from the centre line
   c.x = e.x[k - 1] + (e.x[k] - e.x[k - 1]) * f - gy / n * off; c.y = e.y[k - 1] + (e.y[k] - e.y[k - 1]) * f + gx / n * off * proj.ky;
-  c.fy = e.fy[k - 1] + (e.fy[k] - e.fy[k - 1]) * f; c.ang = Math.atan2(gy, gx);
+  c.fy = e.fy[k - 1] + (e.fy[k] - e.fy[k - 1]) * f;
+  const ta = Math.atan2(gy, gx); if (c.ang === undefined) c.ang = ta; else { let da = ta - c.ang; da = Math.atan2(Math.sin(da), Math.cos(da)); c.ang += da * 0.35; }
 }
 function carsUpdate(real, dt) {
   if (cam.z < CAR.MINZ || !sim) { cars.length = 0; return; }
@@ -440,8 +442,12 @@ function carsUpdate(real, dt) {
     }
   }
   if (!dt) return;
+  const lead = new Map();                                                  // per road and direction: cars in order
+  for (const c of cars) { const k = c.e.i * 2 + (c.dir > 0 ? 1 : 0); let a = lead.get(k); if (!a) lead.set(k, a = []); a.push(c); }
+  for (const a of lead.values()) if (a.length > 1) { a.sort((p, q) => (q.d - p.d) * p.dir);
+    for (let i = 1; i < a.length; i++) { const gap = Math.abs(a[i - 1].d - a[i].d); a[i].slow = gap < 7 ? 0 : gap < 16 ? (gap - 7) / 9 : 1; } }
   for (const c of cars) {
-    c.d += c.dir * c.sp * dt;
+    c.d += c.dir * c.sp * dt * (c.slow === undefined ? 1 : c.slow); c.slow = undefined;
     for (let hop = 0; hop < 3 && (c.d < 0 || c.d > c.e.len); hop++) {      // at a junction: pick another road, main roads preferred
       const over = c.d < 0 ? -c.d : c.d - c.e.len, ni = c.d < 0 ? c.e.a : c.e.b, opts = sim.nodes[ni].adj.filter(e => e !== c.e && !e.tun);
       if (!opts.length) { c.dir = -c.dir; c.d = c.d < 0 ? over : c.e.len - over; continue; }
@@ -481,7 +487,8 @@ function queuePos(s, i, k) {
         const z = occ.z[J * occ.w + I]; if (z && z - 1 >= f - 2) c++; }
       return c; };
     let best = null;
-    for (const m of e.major ? [16, 13, 10.5, 8, 6] : [5, 4, 3, 2]) for (const sg of [1, -1]) {
+    const hw = e.w / 2;
+    for (const m of e.major ? [hw + 2.5, hw + 1.2, hw, hw * 0.75] : [hw + 1.6, hw + 0.6, hw * 0.7]) for (const sg of [1, -1]) {
       const c = bad(sg, m) - (gx * sg > 0 ? 0.5 : 0);                       // tie: the side nearer the viewer
       if (!best || c < best.c) best = { c, sg, m }; }
     const off = best.m / sim.mx, nx = -gy / g * off * best.sg, ny = gx / g * off * proj.ky * best.sg;
@@ -639,9 +646,9 @@ function display(path) {
   const out = [], p = path.pts;
   for (let i = 1; i < p.length; i++) {
     const A = p[i - 1], B = p[i], n = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / 4));
-    if (i === 1) out.push({ x: A.x, y: A.y, k: 0 });
+    if (i === 1) out.push({ x: A.x, y: A.y, k: 0, d: A.d });
     for (let s = 1; s <= n; s++) { const f = s / n, x = A.x + (B.x - A.x) * f, y = A.y + (B.y - A.y) * f, fy = A.fy + (B.fy - A.fy) * f;
-      out.push({ x, y, k: B.tun ? 1 : hidden(x, y, fy) ? 2 : 0 }); }
+      out.push({ x, y, k: B.tun ? 1 : hidden(x, y, fy) ? 2 : 0, d: A.d + (B.d - A.d) * f }); }
   }
   path._occ = !!occ;
   return path._disp = out;
@@ -674,10 +681,22 @@ function lanes() {
   }
 }
 
+const lineZoom = () => Math.max(0.5, Math.min(1, cam.z / 0.75));
+/** how far a bus is pushed sideways so that it runs on its own coloured lane */
+function laneOff(b) {
+  const P = b.line.path, D = P._disp, L = P._lane;
+  if (!D || !L || L.length !== D.length) return null;
+  let lo = 0, hi = D.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (D[m].d <= b.d) lo = m; else hi = m; }
+  const q = L[lo]; if (!q.m) return null;
+  const z = lineZoom(), o = ((mode === 'bus' ? 6 : 4) * z + 2.5 * z) / cam.z * q.m;
+  return [q.nx * o, q.ny * o];
+}
 function pathStroke(path, color, w, lane) {
   // solid where the road is visible; faint dashes in tunnels and behind buildings
   let pts = display(path);
-  if (lane && path._lane && path._lane.length === pts.length) { const o = (w + 2.5) / cam.z, L = path._lane;
+  w *= lineZoom();
+  if (lane && path._lane && path._lane.length === pts.length) { const o = (w + 2.5 * lineZoom()) / cam.z, L = path._lane;
     pts = pts.map((p, i) => L[i].m ? { x: p.x + L[i].nx * L[i].m * o, y: p.y + L[i].ny * L[i].m * o, k: p.k } : p); }
   for (const hid of [1, 0]) {
     ctx.beginPath();
@@ -787,6 +806,7 @@ function draw() {
   const dusk = nightOf(sim.hour).dark;
   for (const b of sim.buses) {
     if (b.tun || !vis(b.x, b.y, 40)) continue;
+    const lo = laneOff(b), bx0 = b.x, by0 = b.y; if (lo) { b.x += lo[0]; b.y += lo[1]; }
     // one sprite pixel = one map pixel when zoomed in; never smaller than ~20 px on screen
     const k = Math.max(1, 0.8 / cam.z) * (b.line.type === 'green' ? 0.84 : b.line.type === 'red' ? 1.12 : 1);
     ctx.imageSmoothingEnabled = false;
@@ -795,6 +815,7 @@ function draw() {
     if (b.halt) { ctx.font = `bold ${13 * k}px sans-serif`; ctx.textAlign = 'center'; ctx.strokeStyle = '#15151c'; ctx.lineWidth = 3 * k; ctx.strokeText('✕', b.x, b.y - 22 * k); ctx.fillStyle = '#ff3b30'; ctx.fillText('✕', b.x, b.y - 22 * k); }
     if (b.load) { ctx.fillStyle = '#15151c'; ctx.fillRect(b.x - 7 * k, b.y - 19 * k, 14 * k, 2.5 * k);
       ctx.fillStyle = b.load >= b.cap ? '#ff3b30' : '#7ec454'; ctx.fillRect(b.x - 7 * k, b.y - 19 * k, 14 * k * b.load / b.cap, 2.5 * k); }
+    b.x = bx0; b.y = by0;
   }
 
   drawQueues(vis);
@@ -816,6 +837,7 @@ function draw() {
     ctx.globalAlpha = 1;
   }
   ctx.textBaseline = 'alphabetic';
+  drawReqs(px, vis);
   drawFest(px, vis);
   drawWeather();
 }
@@ -904,6 +926,30 @@ function drawNight(vx0, vy0, vx1, vy1, px) {
 }
 
 /** today's festival (gold, pulsing) and tomorrow's (grey) marked on the map */
+const lookAt = (x, y) => { cam.x = x - W / 2 / cam.z; cam.y = y - H / 2 / cam.z; };
+/** residents' requests: a house pin, a flag pin and a dashed link between them */
+function drawReqs(px, vis) {
+  for (const q of sim.reqs) {
+    const A = q.from, B = q.to, on = sel && sel.q === q, left = q.due - sim.day;
+    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y);
+    ctx.strokeStyle = '#ff9f1a'; ctx.globalAlpha = on ? 0.95 : 0.55; ctx.lineWidth = (on ? 3 : 2) * px; ctx.setLineDash([7 * px, 6 * px]); ctx.lineDashOffset = -performance.now() / 60 * px; ctx.stroke();
+    ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.globalAlpha = 1;
+    for (const [P, icon, ok] of [[A, '🏠', !!A.stop], [B, '🚩', !!B.stop]]) {
+      if (!vis(P.x, P.y, 80)) continue;
+      const bob = Math.sin(performance.now() / 300 + P.x) * 2 * px, y = P.y - 20 * px + bob, r = 13 * px;
+      ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(P.x - 6 * px, y + 8 * px); ctx.lineTo(P.x + 6 * px, y + 8 * px); ctx.closePath(); ctx.fillStyle = '#15151c'; ctx.fill();
+      ctx.beginPath(); ctx.arc(P.x, y, r, 0, 7); ctx.fillStyle = ok ? '#7ec454' : '#ff9f1a'; ctx.fill(); ctx.lineWidth = 2.5 * px; ctx.strokeStyle = '#15151c'; ctx.stroke();
+      ctx.font = `${14 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#15151c'; ctx.fillText(icon, P.x, y + px); ctx.textBaseline = 'alphabetic';
+    }
+    if (vis(A.x, A.y, 80)) { const t = `요청 ₩${won(q.reward)} · ${left <= 0 ? '오늘까지' : left + '일 남음'}`;
+      ctx.font = `bold ${12 * px}px sans-serif`; ctx.textAlign = 'center'; const w = ctx.measureText(t).width + 10 * px, y = A.y - 48 * px;
+      ctx.fillStyle = left <= 0 ? '#ff6b5e' : '#ff9f1a'; ctx.fillRect(A.x - w / 2, y - 9 * px, w, 18 * px); ctx.fillStyle = '#15151c'; ctx.textBaseline = 'middle'; ctx.fillText(t, A.x, y + px); ctx.textBaseline = 'alphabetic'; }
+  }
+}
+function reqAt(x, y, reach) {
+  for (const q of sim.reqs) for (const P of [q.from, q.to]) if (Math.hypot(P.x - x, (P.y - 20 / cam.z) - y) < reach * 1.2) return q;
+  return null;
+}
 function drawFest(px, vis) {
   for (const [f, now] of [[sim.festNext, false], [sim.fest, true]]) {
     if (!f || !vis(f.x, f.y, 400)) continue;
@@ -953,6 +999,10 @@ function hud() {
   $('dayn').textContent = sim.day + '일차 ' + sim.C.WEATHER[sim.weather][1] + (sim.fest ? '🎪' : '');
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
+    if (ev.type === 'req') toast(`📋 <b>주민 요청</b><br>🏠 주거지 ↔ 🚩 ${esc(ev.q.to.name)} 버스 연결<br>보상 ₩${won(ev.q.reward)} · ${ev.q.due}일차까지<br><small>아래 주황색 칩을 누르면 위치를 보여 줍니다</small>`, 5000);
+    if (ev.type === 'reqDone') toast(`✅ <b>주민 요청 해결!</b><br>${esc(ev.q.to.name)} 연결 · 보상 <b style="color:#7ec454">+₩${won(ev.q.reward)}</b>`, 4500);
+    if (ev.type === 'reqFail') toast(`⌛ 주민 요청 기한 만료<br>${esc(ev.q.to.name)} 연결이 이루어지지 않았습니다`, 4000);
+    if (ev.type === 'mile') toast(`🏅 <b>하루 승객 ${ev.n.toLocaleString()}명 돌파!</b><br>시 장려금 <b style="color:#7ec454">+₩${won(ev.bonus)}</b> · 다음 목표 ${ev.next.toLocaleString()}명`, 4500);
     if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost; saveGame();
       toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + `<br>오늘 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + sim.fest.name + ' 축제' : ''} · 내일 ${C.WEATHER[sim.forecast][1]}${sim.festNext ? ' 🎪 ' + sim.festNext.name : ''}` + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
@@ -977,7 +1027,17 @@ function hud() {
 const chipEl = new Map(); let uiT = 0;
 const signed = n => `<span class="${n >= 0 ? 'pos' : 'neg'}">${n >= 0 ? '+' : '−'}₩${won(Math.abs(n))}</span>`;
 const LEVEL = v => v < 300 ? ['낮음', '★☆☆☆'] : v < 700 ? ['보통', '★★☆☆'] : v < 1200 ? ['높음', '★★★☆'] : ['매우 높음', '★★★★'];
+const reqEl = new Map();
 function chips() {
+  for (const [q, el] of reqEl) if (!sim.reqs.includes(q)) { el.remove(); reqEl.delete(q); }
+  for (const q of sim.reqs) {
+    let el = reqEl.get(q);
+    if (!el) { el = document.createElement('button'); el.onclick = () => { setMode(null); if (sel && sel.q === q) return select(null); select({ type: 'req', q }); lookAt((q.from.x + q.to.x) / 2, (q.from.y + q.to.y) / 2); };
+      $('chips').insertBefore(el, $('chips').firstChild); reqEl.set(q, el); }
+    const left = q.due - sim.day;
+    el.innerHTML = `📋 ₩${won(q.reward)} <span class="${left <= 0 ? 'neg' : ''}">${left <= 0 ? '오늘까지' : left + '일'}</span>`;
+    el.style.borderColor = '#ff9f1a'; el.classList.toggle('on', !!sel && sel.q === q);
+  }
   for (const [l, el] of chipEl) if (!sim.lines.includes(l)) { el.remove(); chipEl.delete(l); }
   for (const l of sim.lines) {
     let el = chipEl.get(l);
@@ -989,8 +1049,12 @@ function chips() {
 function panelInfo() {
   if (!sel) return;
   const C = sim.C; let h = '';
-  if (sel.type === 'line') { const l = sel.line;
-    h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · 버스 ${l.buses}대 · ${l.loop ? '순환 한 바퀴' : '편도'} ${(l.path.len / 1000).toFixed(1)}km<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
+  if (sel.type === 'req') { const q = sel.q, left = q.due - sim.day;
+    if (!sim.reqs.includes(q)) return select(null);
+    const mark = d => d.stop ? '<span style="color:#7ec454">정류장 있음</span>' : '<span class="neg">정류장 없음</span>';
+    h = `<b style="color:#ff9f1a">📋 주민 요청 ${q.id}호</b> · 보상 <b>₩${won(q.reward)}</b> · ${left <= 0 ? '오늘까지' : left + '일 남음'}<br>🏠 주거지(${mark(q.from)}) ↔ 🚩 ${q.to.name}(${mark(q.to)}) · ${(q.dist / 1000).toFixed(1)}km<br><small>두 곳에서 300m 안에 정류장을 두고, 버스가 다니는 노선으로 이으면 됩니다. 환승도 됩니다.</small>`;
+  } else if (sel.type === 'line') { const l = sel.line;
+    h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · 버스 ${l.buses}대 · ${l.loop ? (l.both ? '양방향 순환 한 바퀴' : '순환 한 바퀴') : '편도'} ${(l.path.len / 1000).toFixed(1)}km<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
       (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '');
   } else if (sel.type === 'stop') { const s = sel.stop;
     h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.join(', ') : ''}<br>대기 ${s.waiting}명 · ` +
@@ -1012,10 +1076,19 @@ function select(x) {
   if (!sel) return;
   const C = sim.C, btn = (label, cls, fn) => { const b = document.createElement('button'); b.innerHTML = label; b.className = cls; b.onclick = () => fn(b); B.appendChild(b); return b; };
   const twice = (label, fn) => btn(label, 'del', b => { if (b.armed) return fn(); b.armed = true; b.textContent = '한 번 더 탭'; setTimeout(() => { b.armed = false; b.innerHTML = label; }, 2500); });
-  if (sel.type === 'line') { const l = sel.line;
+  const twiceN = (label, fn) => btn(label, '', b => { if (b.armed) return fn(); b.armed = true; b.textContent = '한 번 더 탭'; setTimeout(() => { b.armed = false; b.innerHTML = label; }, 2500); });
+  if (sel.type === 'req') { const q = sel.q;
+    btn('🏠 주거지<br>보기', '', () => lookAt(q.from.x, q.from.y)); btn('🚩 목적지<br>보기', '', () => lookAt(q.to.x, q.to.y));
+    btn('정류장<br>짓기', 'go', () => { lookAt((q.from.stop ? q.to : q.from).x, (q.from.stop ? q.to : q.from).y); setMode('stop'); });
+  } else if (sel.type === 'line') { const l = sel.line;
     btn(`버스 +1<br><small>₩${won(sim.T(l).cost)}</small>`, 'go', () => { const e = sim.addBus(l); if (e) toast(e); panelInfo(); });
     btn(`버스 −1<br><small>+₩${won(sim.T(l).cost * C.REFUND)}</small>`, '', () => { const e = sim.removeBus(l); if (e) toast(e); panelInfo(); });
     btn('정류장<br>수정', '', () => { select(null); editing = l; draft = l.loop ? l.stops.concat(l.stops[0]) : l.stops.slice(); draftPath = l.path; setMode('line'); });
+    const run = l.loop ? (l.both ? 'both' : 'loop') : 'open', nextRun = { open: 'loop', loop: 'both', both: 'open' }[run];
+    if (l.stops.length >= 3) btn({ open: '왕복<br><small>→ 순환</small>', loop: '순환<br><small>→ 양방향</small>', both: '양방향<br><small>→ 왕복</small>' }[run], '', () => {
+      const e = sim.setRun(l, nextRun); toast(e || { open: '왕복 운행으로 바꿨습니다', loop: '순환 운행: 한 방향으로 돕니다', both: '양방향 순환: 버스가 번갈아 반대로 돕니다' }[nextRun]); select({ type: 'line', line: l }); });
+    if (CONF.types.length > 1) { const ks = CONF.types, nt = ks[(ks.indexOf(l.type) + 1) % ks.length], c = sim.typeCost(l, nt);
+      twiceN(`→ ${C.TYPES[nt].name}<br><small>${c > 0 ? '₩' + won(c) : c < 0 ? '+₩' + won(-c) : '무료'}</small>`, () => { const e = sim.setLineType(l, nt); toast(e || `${C.TYPES[nt].name}버스 노선으로 바꿨습니다`); select({ type: 'line', line: l }); }); }
     twice('노선<br>삭제', () => { sim.removeLine(l); select(null); toast('노선을 삭제했습니다'); });
   } else if (sel.type === 'pick') {
     for (const [k, T] of Object.entries(C.TYPES).filter(e => CONF.types.includes(e[0]))) { const b = btn(`${T.name}<br><small>₩${won(T.cost)}</small>`, 'ty' + (k === draftType ? ' on' : ''), () => {
@@ -1180,7 +1253,7 @@ function setMode(m) {
   $('bLineS').textContent = mode === 'line' ? (editing ? '탭하면 저장' : draft.length >= 2 ? '탭하면 완성' : '탭하면 취소') : '정류장 잇기';
   $('hint').innerHTML = {
     stop: '도로를 탭하면 그 자리의 수요를 미리 봅니다 (반경 300m)<br><b style="color:#ff9628">●주거</b> <b style="color:#3ca0ff">●업무</b> <b>■거점</b>' + (CONF.gates.length ? ' <b style="color:#ff3b30">■광역 관문</b>' : ''),
-    line: editing ? `노선 수정: 끝 정류장을 탭하면 빼고, 다른 정류장을 탭하면 이어 붙입니다 (${new Set(draft).size}개) — <b>노선</b> 버튼으로 저장`
+    line: editing ? `노선 수정: 노선의 정류장을 탭하면 빼고, 다른 정류장을 탭하면 가장 가까운 자리에 끼워 넣습니다 (${new Set(draft).size}개) — <b>노선</b> 버튼으로 저장`
       : draft.length ? `정류장 ${new Set(draft).size}개 선택${draft.length > 3 && draft[0] === draft[draft.length - 1] ? ' · 순환' : ''} — 계속 탭하고 <b>노선</b> 버튼으로 완성${draft.length >= 3 && draft[0] !== draft[draft.length - 1] ? ' · 첫 정류장을 다시 탭하면 순환 노선' : ''}` : (CONF.types.length > 1 ? '버스 종류를 고르고 ' : '') + '정류장을 순서대로 탭하세요. 다른 노선과 정류장을 공유하면 환승됩니다',
     bus: sim.lines.length ? '노선을 탭하면 버스 1대 구매·투입' : '먼저 노선을 만드세요',
   }[mode] || (sim.stops.length ? '정류장이나 노선을 탭하면 정보·수정·삭제' : (boss ? sir() + ', ' : '') + '<b>정류장</b> → <b>노선</b> → <b>버스</b> 순서로 시작하세요. 목표: 하루 승객 ' + sim.C.GOAL.toLocaleString() + '명');
@@ -1215,6 +1288,19 @@ function tap(sx, sy) {
     const best = stopAt(x, y, reach);
     if (!best) return;
     const closed = draft.length > 3 && draft[0] === draft[draft.length - 1];
+    if (editing) {
+      const core = closed ? draft.slice(0, -1) : draft.slice(), at = core.indexOf(best.id), T = sim.C.TYPES[editing.type];
+      if (at >= 0) { if (core.length <= (closed ? 3 : 2)) return toast(closed ? '순환 노선은 정류장이 3개 이상 필요합니다' : '정류장이 2개 이상 필요합니다'); core.splice(at, 1); }
+      else { if (T.maxStops && core.length >= T.maxStops) return toast(`${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`);
+        const S = id => sim.stopOf(id), dist = (a, b) => Math.hypot((S(a).fx - S(b).fx) * sim.mx, (S(a).fy - S(b).fy) * sim.my);
+        let bi = core.length, bd = closed ? Infinity : dist(core[core.length - 1], best.id);          // where it lengthens the line least
+        if (!closed && dist(core[0], best.id) < bd) { bd = dist(core[0], best.id); bi = 0; }
+        for (let i = 0; i < core.length - (closed ? 0 : 1); i++) { const a = core[i], b = core[(i + 1) % core.length], d = dist(a, best.id) + dist(best.id, b) - dist(a, b); if (d < bd) { bd = d; bi = i + 1; } }
+        core.splice(bi, 0, best.id); }
+      const next = closed ? core.concat(core[0]) : core, np = sim.buildPath(next, editing.type);
+      if (!np) return toast('도로로 연결할 수 없습니다');
+      draft = next; draftPath = np; return setMode('line');
+    }
     if (draft[draft.length - 1] === best.id) draft.pop();
     else if (closed) return toast('순환 노선이 닫혔습니다 — <b>노선</b> 버튼으로 완성하세요');
     else if (best.id === draft[0] && draft.length >= 3) { draft.push(best.id); toast('순환 노선: 버스가 한 방향으로 계속 돕니다'); }
@@ -1232,8 +1318,8 @@ function tap(sx, sy) {
     const err = sim.addBus(best);
     toast(err || `버스 투입 (이 노선 ${best.buses}대)`);
   } else {
-    const s = stopAt(x, y, reach), l = s ? null : lineAt(x, y, reach * 0.7);
-    select(s ? { type: 'stop', stop: s } : l ? { type: 'line', line: l } : null);
+    const s = stopAt(x, y, reach), q = s ? null : reqAt(x, y, reach), l = s || q ? null : lineAt(x, y, reach * 0.7);
+    select(s ? { type: 'stop', stop: s } : q ? { type: 'req', q } : l ? { type: 'line', line: l } : null);
   }
 }
 

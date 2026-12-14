@@ -95,10 +95,14 @@ def render(stage=5, tag=None, export=False):
         scene, depth = terr.displace(rgb, cls > 0)
         log("terrain displaced")
         if stage >= 3:
+            extra = ()
             if landmarks:
                 blds = landmarks.patch_buildings(blds, view)
-            scene = buildings.draw(scene, depth, blds, view, terr, textured,
-                                   extra=landmarks.sprites(view, terr) if landmarks else ())
+                extra = landmarks.sprites(view, terr)
+            elif stage >= 5:
+                from . import landmarks as lm
+                blds, extra = lm.generic(blds, view, landuse)
+            scene = buildings.draw(scene, depth, blds, view, terr, textured, extra=extra)
             log("buildings drawn")
         box = crop_box(depth >= 0) if stage < 3 else crop_box((scene != np.array(P["void"], np.uint8)).any(-1))
         img = quantise(scene).crop(box)

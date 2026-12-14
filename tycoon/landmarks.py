@@ -203,3 +203,55 @@ def patch_buildings(blds, view):
 
 def sprites(view, terr):
     return ()
+
+
+# ---------------------------------------------------------------- other cities
+MOUND_WORDS = ("고분", "왕릉", "대총", "천마총", "봉황대")
+
+
+def generic(blds, view, landuse):
+    """Landmarks that can be found by name in the map data of any city:
+    Silla burial mounds and Cheomseongdae (Gyeongju), the roof garden of the government complex (Sejong).
+    -> (buildings, extra sprites)"""
+    out, extra, report = list(blds), [], []
+    grass = dict(wall=("green4", "green2"), roof="green4", edge="green3", stripe=None, pitch=0)
+    stone = dict(wall=("grey5", "grey3"), roof="grey4", edge="grey2", stripe=None, pitch=0)
+    n = 0
+    for t, g, _ in landuse:
+        name = t.get("name", "")
+        if not any(w in name for w in MOUND_WORDS) or not 300 < g.area < 12000 or g.geom_type != "Polygon":
+            continue
+        c = np.array(g.centroid.coords[0])
+        r = float(np.sqrt(g.area / np.pi)) * 0.8
+        try:
+            hgt = float(t.get("height") or 0) or r * 0.45
+        except ValueError:
+            hgt = r * 0.45
+
+        def mound(p, item, c=c, r=r, hgt=hgt):
+            p.dome(c, r, grass, 0.0, hgt, p.zref_of(np.array([c])), int(p.view.ground([c])[0, 1]) + int(r), n=6)
+        extra.append(dict(key=(float(view.ground([c])[0, 1]), 0, hgt), sprite=mound))
+        n += 1
+    if n:
+        report.append(f"{n} burial mounds")
+    for b in list(out):
+        if "sprite" in b:
+            continue
+        if b["name"] == "첨성대":
+            c = np.array(b["poly"].centroid.coords[0])
+            out.remove(b)
+
+            def tower(p, item, c=c):
+                zref, d = p.zref_of(np.array([c])), int(p.view.ground([c])[0, 1]) + 4
+                p.circle(c, 3.4, stone, 1.2, 0.0, zref, d)             # plinth
+                for k, r in enumerate((2.6, 2.5, 2.3, 2.0, 1.7, 1.5)):   # bottle-shaped body
+                    p.circle(c, r, stone, 1.2 + (k + 1) * 1.3, 1.2 + k * 1.3, zref, d)
+                p.circle(c, 1.8, stone, 9.6, 9.0, zref, d)             # square top frame
+            extra.append(dict(key=b["key"], sprite=tower))
+            report.append("Cheomseongdae")
+        elif b["name"].startswith("정부세종청사") and b["poly"].area > 9000 and "정류장" not in b["name"] and "체육관" not in b["name"]:
+            b["col"] = dict(b["col"], roof="green3", roof_lit="green4", edge="green1")
+            b["style"] = "garden"                                      # no machine rooms: the roof is a park
+            report.append("government complex roof garden")
+    print("[landmarks] generic:", ", ".join(report) or "none")
+    return out, extra

@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 from .config import (CITY, DATA, KY, LAT0, LAT1, LON0, LON1, ROOT, SCALE, VIEW_AZIMUTH, ZS)
 from .osm import TO_5179, TO_WGS
 
+from .ground import ROAD_W
 GAME = ROOT / "game" if CITY == "junggu" else ROOT / "game" / "cities" / CITY   # the first city stays at the game root
 DRIVE = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential"}
 MAJOR = {"motorway", "trunk", "primary", "secondary", "tertiary"}
@@ -43,10 +44,10 @@ HUBS_BY_CITY["gyeongju"] = [
 HUBS_BY_CITY["sejong"] = [
     ("정부세종청사", "office", 127.2620, 36.5045, 200), ("정부청사 남측", "office", 127.2690, 36.5005, 120),
     ("세종시청", "office", 127.2890, 36.4800, 90), ("국책연구단지", "office", 127.3080, 36.4800, 90),
-    ("고속시외버스터미널", "station", 127.2817, 36.4672, 170), ("나성동 중심상가", "market", 127.2580, 36.4870, 140),
+    ("고속시외버스터미널", "station", 127.2735, 36.4694, 170), ("나성동 중심상가", "market", 127.2580, 36.4870, 140),
     ("도담동 상가", "market", 127.2600, 36.5150, 80), ("종촌동 상가", "market", 127.2470, 36.5020, 70),
     ("세종충남대병원", "office", 127.2600, 36.5205, 90), ("세종호수공원", "tour", 127.2720, 36.4985, 90),
-    ("국립세종수목원", "tour", 127.2850, 36.4980, 80), ("국립세종도서관", "tour", 127.2670, 36.4975, 50),
+    ("국립세종수목원", "tour", 127.2850, 36.4980, 80), ("국립세종도서관", "tour", 127.2684, 36.4989, 50),
     ("첫마을 상가", "market", 127.2550, 36.4760, 60),
 ]
 # Dongtan: coordinates placed by hand from memory of the city, good to a few blocks
@@ -55,7 +56,7 @@ HUBS_BY_CITY["dongtan"] = [
     ("삼성전자 남문", "office", 127.0650, 37.2120, 120), ("동탄1 중심상가", "market", 127.0720, 37.2010, 130),
     ("한림대병원", "office", 127.0760, 37.2165, 90), ("동탄테크노밸리", "office", 127.1030, 37.2120, 150),
     ("북광장 상가", "market", 127.0990, 37.2070, 80), ("동탄호수공원", "tour", 127.1080, 37.1690, 90),
-    ("센트럴파크", "tour", 127.0640, 37.2030, 50), ("청계중앙공원", "tour", 127.1180, 37.2000, 50),
+    ("센트럴파크", "tour", 127.0640, 37.2030, 50), ("청계중앙공원", "tour", 127.1095, 37.2007, 50),
 ]
 # Geomdan and Songdo: coordinates placed by hand from memory, good to a few blocks
 HUBS_BY_CITY["geomdan"] = [
@@ -136,18 +137,18 @@ def road_graph(highways, view, terr, box):
         for ln in getattr(g, "geoms", [g]):
             if ln.geom_type == "LineString" and ln.length > 1:
                 c = np.round(np.asarray(ln.coords)[:, :2], 1)
-                lines.append((c, t["highway"] in MAJOR, "_tunnel" in t))
+                lines.append((c, t["highway"] in MAJOR, "_tunnel" in t, ROAD_W.get(t["highway"], 6)))
     use = {}
-    for c, _, _ in lines:
+    for c, _, _, _ in lines:
         for k, p in enumerate(map(tuple, c)):
             use[p] = use.get(p, 0) + (2 if k in (0, len(c) - 1) else 1)
     edges = []
-    for c, major, tun in lines:
+    for c, major, tun, wd in lines:
         start = 0
         for k in range(1, len(c)):
             if use[tuple(c[k])] >= 2 or k == len(c) - 1:
                 if k > start:
-                    edges.append((c[start:k + 1], major, tun))
+                    edges.append((c[start:k + 1], major, tun, wd))
                 start = k
     # largest connected component
     parent = {}
@@ -157,10 +158,10 @@ def road_graph(highways, view, terr, box):
             parent[a] = parent[parent[a]]
             a = parent[a]
         return a
-    for c, _, _ in edges:
+    for c, _, _, _ in edges:
         parent[find(tuple(c[0]))] = find(tuple(c[-1]))
     size = {}
-    for c, _, _ in edges:
+    for c, _, _, _ in edges:
         r = find(tuple(c[0]))
         size[r] = size.get(r, 0) + 1
     root = max(size, key=size.get)
@@ -174,16 +175,16 @@ def road_graph(highways, view, terr, box):
             s = _screen(view, terr, box, f)[0]
             nodes.append([int(round(f[0, 0])), int(round(f[0, 1])), int(round(s[0])), int(round(s[1]))])
         return ids[p]
-    for c, major, tun in edges:
+    for c, major, tun, wd in edges:
         ln = shapely.LineString(c)
         cs = np.asarray(ln.simplify(1.5).coords)
         f = view.ground(cs)
         s = _screen(view, terr, box, f)
         pts = np.column_stack([f, s])[1:-1]
         out.append([nid(tuple(c[0])), nid(tuple(c[-1])), round(ln.length, 1), int(major), int(tun),
-                    [int(round(v)) for v in pts.ravel()]])
+                    [int(round(v)) for v in pts.ravel()], wd])
     return {"about": "nodes: [flat_x, flat_y, screen_x, screen_y]; edges: [a, b, length_m, major, tunnel, "
-                     "[flat_x, flat_y, screen_x, screen_y, ... interior polyline points]]",
+                     "[flat_x, flat_y, screen_x, screen_y, ... interior polyline points], width_m]",
             "nodes": nodes, "edges": out}
 
 
