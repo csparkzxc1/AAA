@@ -256,10 +256,14 @@ def occlusion(bdepth, box):
     the building drawn at that screen pixel is nearer to the camera (larger flat row).
     Encoded as PNG: value = R * 256 + G = flat row + 1, 0 = no building."""
     d = (bdepth[box[1]:box[3]:2, box[0]:box[2]:2] + 1).astype(np.uint16)
-    rgb = np.dstack([d >> 8, d & 255, np.zeros_like(d)]).astype(np.uint8)
+    from . import buildings
+    walls = getattr(buildings.draw, "walls", None)
+    wall = np.where(walls[box[1]:box[3]:2, box[0]:box[2]:2], 255, 0) if walls is not None else np.zeros_like(d)
+    rgb = np.dstack([d >> 8, d & 255, wall]).astype(np.uint8)
     Image.fromarray(rgb, "RGB").save(GAME / "data" / "occlusion.png", optimize=True)
     return {"file": "data/occlusion.png", "scale": 0.5, "w": int(d.shape[1]), "h": int(d.shape[0]),
-            "about": "R*256+G = flat row (+1) of the building covering this pixel; hidden if > the object's flat y"}
+            "walls": walls is not None,
+            "about": "R*256+G = flat row (+1) of the building covering this pixel; hidden if > the object's flat y. B = 255 on walls, 0 on roofs"}
 
 
 MINI_W = 720

@@ -283,6 +283,8 @@ class Painter:
         self.d = ImageDraw.Draw(self.img)
         self.dimg = Image.new("I", (scene.shape[1], scene.shape[0]), -1)
         self.dd = ImageDraw.Draw(self.dimg)
+        self.wimg = Image.new("L", (scene.shape[1], scene.shape[0]), 0)    # 255 on wall pixels, 0 on roofs (for night lights)
+        self.wd = ImageDraw.Draw(self.wimg)
 
     def screen(self, xy):
         """metres -> (integer flat px, terrain height px per vertex)"""
@@ -318,6 +320,7 @@ class Painter:
             d.polygon(quad, fill=P[col["wall"][k]])
             dd.polygon(quad, fill=depth)
             wpx, hpx = abs(gx[j] - gx[i]), int(min(by[i] - ty[i], by[j] - ty[j]))
+            self.wd.polygon(quad, fill=255 if hpx >= 5 and wpx >= 3 else 0)
             side = col.get("apt") and elen[i] < 17.0 and elen[i] < 0.6 * elen.max()     # windowless gable wall
             if self.textured and stripes and col["stripe"] and wpx >= 3 and not side:
                 pitch = col["pitch"]
@@ -353,6 +356,7 @@ class Painter:
         roof = [(int(x), int(y)) for x, y in zip(gx, ty)]
         d.polygon(roof, fill=P[col["roof"]], outline=P[col["edge"]])
         dd.polygon(roof, fill=depth)
+        self.wd.polygon(roof, fill=0)
         return zref, depth
 
     def zref_of(self, ring):
@@ -442,6 +446,7 @@ class Painter:
         hide = (bd >= 0) & (depth > bd + 3)        # terrain nearer to the camera than the building
         arr[hide] = scene[hide]
         self.bdepth = np.where(hide, -1, bd)      # per pixel: flat row of the building drawn there, -1 = none
+        self.walls = (np.asarray(self.wimg) > 0) & ~hide
         return arr
 
 
@@ -455,4 +460,5 @@ def draw(scene, depth, blds, view, terr, textured, extra=()):
             p.building(b)
     out = p.finish(scene, depth)
     draw.building_depth = p.bdepth            # kept for the game export (occlusion mask)
+    draw.walls = p.walls
     return out
