@@ -37,10 +37,10 @@
     // bus / line types (Seoul colours). blue = the original bus.
     TYPES: {
       blue:  { name: '간선', cap: 40, speed: 1,    cost: 600000, fuel: 110000,  fare: 1, pen: 1.6, colors: ['#2f7df6', '#6aa8ff', '#1b56c4', '#22c3e6', '#7a6cf0'] },
-      green: { name: '지선', cap: 30, speed: 0.95, cost: 300000, fuel: 60000,  fare: 1, pen: 1.0, colors: ['#34c759', '#86e07a', '#1f9e4a', '#b5d334', '#19b394'] },
-      red:   { name: '광역', cap: 45, speed: 1.35, cost: 900000, fuel: 170000, fare: 2, pen: 2.5, maxStops: 5, colors: ['#ff3b30', '#ff8573', '#c9271d', '#ff8a1f', '#e0457b'] },
+      green: { name: '지선', cap: 30, speed: 0.95, cost: 300000, fuel: 60000,  fare: 1, pen: 1.0, hw: 0, colors: ['#34c759', '#86e07a', '#1f9e4a', '#b5d334', '#19b394'] },
+      red:   { name: '광역', cap: 45, speed: 1.35, cost: 900000, fuel: 170000, fare: 2, pen: 2.5, hw: 1.5, maxStops: 5, colors: ['#ff3b30', '#ff8573', '#c9271d', '#ff8a1f', '#e0457b'] },
       // tram: rails must be laid first (per km of route, never refunded); big, fast and not slowed by rain or snow
-      tram:  { name: '트램', cap: 70, speed: 1.1,  cost: 2500000, fuel: 220000, fare: 1, pen: 3.0, track: 1200000, minW: 11, colors: ['#a855f7', '#d08bff', '#7a2fd0', '#f472d0', '#6d5df5'] },
+      tram:  { name: '트램', cap: 70, speed: 1.1,  cost: 2500000, fuel: 220000, fare: 1, pen: 3.0, track: 1200000, minW: 11, hw: 0, colors: ['#a855f7', '#d08bff', '#7a2fd0', '#f472d0', '#6d5df5'] },
     },
     RED_LOCAL: 0.3,        // share of ordinary in-town riders willing to pay the express fare when red is their only bus
     XFER_FARE: 0.5,        // a transfer rider pays this share of a fare to the second line (the feeder earns its keep)
@@ -102,7 +102,7 @@
         for (let k = 0; k < cm.length; k++) cm[k] *= s;
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
         for (let k = 0; k < x.length; k++) { x0 = Math.min(x0, x[k]); x1 = Math.max(x1, x[k]); y0 = Math.min(y0, y[k]); y1 = Math.max(y1, y[k]); }
-        const ed = { i, a: e[0], b: e[1], len: e[2], major: e[3], tun: e[4], w: e[6] || (e[3] ? 15 : 6), fx, fy, x, y, cm, x0, y0, x1, y1,
+        const ed = { i, a: e[0], b: e[1], len: e[2], major: e[3], tun: e[4], w: e[6] || (e[3] ? 15 : 6), hw: e[7] || 0, fx, fy, x, y, cm, x0, y0, x1, y1,
                      cost: e[2] * (e[3] ? 1 : C.MINOR_ROAD_PENALTY) };
         A.adj.push(ed); B.adj.push(ed);
         return ed;
@@ -217,10 +217,10 @@
     }
 
     /** nearest point on a (non-tunnel) road to a screen position */
-    snap(x, y, maxDist) {
+    snap(x, y, maxDist, noHw) {
       let best = null, bd = maxDist * maxDist;
       for (const e of this.edges) {
-        if (e.tun || x < e.x0 - maxDist || x > e.x1 + maxDist || y < e.y0 - maxDist || y > e.y1 + maxDist) continue;
+        if (e.tun || (noHw && e.hw) || x < e.x0 - maxDist || x > e.x1 + maxDist || y < e.y0 - maxDist || y > e.y1 + maxDist) continue;
         for (let k = 1; k < e.x.length; k++) {
           const ax = e.x[k - 1], ay = e.y[k - 1], dx = e.x[k] - ax, dy = e.y[k] - ay, l2 = dx * dx + dy * dy || 1;
           const f = clamp(((x - ax) * dx + (y - ay) * dy) / l2, 0, 1);
@@ -241,12 +241,12 @@
       for (let k = 1; k < e.cm.length - 1; k++) if (e.cm[k] > lo + 0.01 && e.cm[k] < hi - 0.01) out.push({ x: e.x[k], y: e.y[k], fy: e.fy[k], m: e.cm[k] });
       out.push(P(hi));
       if (rev) out.reverse();
-      return out.map(p => ({ x: p.x, y: p.y, fy: p.fy, d: Math.abs(p.m - m0), tun: e.tun }));
+      return out.map(p => ({ x: p.x, y: p.y, fy: p.fy, d: Math.abs(p.m - m0), tun: e.tun, hw: e.hw }));
     }
 
     /** shortest road path between two stops -> {pts:[{x,y,d,tun}], len} or null */
-    route(A, B, pen = C.MINOR_ROAD_PENALTY, minW = 0) {
-      const k = e => e.major ? 1 : pen;
+    route(A, B, pen = C.MINOR_ROAD_PENALTY, minW = 0, hw = 1) {              // hw: speed on motorways (0 = may not use them)
+      const k = e => e.hw ? 1 / (hw || 1) : e.major ? 1 : pen;
       if (A.e.w < minW || B.e.w < minW) return null;                    // rails are only laid on designated (wide) roads
       let best = Infinity, plan = null;
       if (A.e === B.e) { best = Math.abs(A.m - B.m) * k(A.e); plan = { same: true }; }
@@ -262,7 +262,7 @@
         done[n] = 1;
         if (n === B.e.a || n === B.e.b) need--;
         for (const e of this.nodes[n].adj) {
-          if (e.w < minW) continue;
+          if (e.w < minW || (e.hw && !hw)) continue;
           const o = e.a === n ? e.b : e.a, nc = c + e.len * k(e);
           if (nc < dist[o]) { dist[o] = nc; prev[o] = { e, from: n }; h.push(nc, o); }
         }
@@ -286,7 +286,7 @@
       }
       const pts = []; let off = 0;
       for (const pc of pieces) {
-        for (let i = pts.length ? 1 : 0; i < pc.length; i++) pts.push({ x: pc[i].x, y: pc[i].y, fy: pc[i].fy, d: off + pc[i].d, tun: pc[i].tun });
+        for (let i = pts.length ? 1 : 0; i < pc.length; i++) pts.push({ x: pc[i].x, y: pc[i].y, fy: pc[i].fy, d: off + pc[i].d, tun: pc[i].tun, hw: pc[i].hw });
         off += pc[pc.length - 1].d;
       }
       return { pts, len: off };
@@ -295,7 +295,7 @@
     // ---- player actions (return an error string or null)
     addStop(x, y, maxDist) {
       if (this.state !== 'play') return '게임이 끝났습니다';
-      const s = this.snap(x, y, maxDist);
+      const s = this.snap(x, y, maxDist, true);                          // never on a motorway
       if (!s) return '도로 가까이를 탭하세요';
       for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) return '다른 정류장과 너무 가깝습니다';
       if (this.money < C.STOP_COST) return '자금이 부족합니다';
@@ -309,7 +309,7 @@
     /** what a stop tapped at (x, y) would catch: {x,y,fx,fy,R,O,H,names,score,err} or null off-road.
      *  Counts only demand this stop would win (nearer than any existing stop). */
     previewStop(x, y, maxDist) {
-      const s = this.snap(x, y, maxDist);
+      const s = this.snap(x, y, maxDist, true);                          // never on a motorway
       if (!s) return null;
       const pv = { x: s.x, y: s.y, fx: s.fx, fy: s.fy, R: 0, O: 0, H: 0, G: 0, names: [], err: null };
       for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) pv.err = '다른 정류장과 너무 가깝습니다';
@@ -338,15 +338,16 @@
     }
 
     /** path through the given stop ids, or null if two of them are not connected */
+    hwOf(type) { const h = C.TYPES[type].hw; return h === undefined ? 1 : h; }
     noPath(type) { const w = C.TYPES[type].minW; return w ? `${C.TYPES[type].name} 궤도는 보라색으로 표시된 큰길(폭 ${w}m 이상)에만 놓을 수 있습니다` : '도로로 연결할 수 없습니다'; }
     /** can a line of this type stop here / run along this road? */
-    fits(e, type) { return e.w >= (C.TYPES[type].minW || 0); }
+    fits(e, type) { return e.w >= (C.TYPES[type].minW || 0) && !(e.hw && !this.hwOf(type)); }
     buildPath(ids, type = 'blue') {
       const pts = [], stopD = [0]; let off = 0;
       for (let i = 1; i < ids.length; i++) {
-        const r = this.route(this.stopOf(ids[i - 1]), this.stopOf(ids[i]), C.TYPES[type].pen, C.TYPES[type].minW || 0);
+        const r = this.route(this.stopOf(ids[i - 1]), this.stopOf(ids[i]), C.TYPES[type].pen, C.TYPES[type].minW || 0, this.hwOf(type));
         if (!r) return null;
-        for (let k = pts.length ? 1 : 0; k < r.pts.length; k++) pts.push({ x: r.pts[k].x, y: r.pts[k].y, fy: r.pts[k].fy, d: off + r.pts[k].d, tun: r.pts[k].tun });
+        for (let k = pts.length ? 1 : 0; k < r.pts.length; k++) pts.push({ x: r.pts[k].x, y: r.pts[k].y, fy: r.pts[k].fy, d: off + r.pts[k].d, tun: r.pts[k].tun, hw: r.pts[k].hw });
         off += r.len; stopD.push(off);
       }
       return { pts, stopD, len: off };
@@ -648,7 +649,7 @@
         if ((this.strike && h < C.STRIKE_UNTIL_H) || (b.down !== undefined && this.t >= b.down && this.t < b.down + C.BREAK_SEC)) b.halt = true;
         else if (b.dwell > 0) { b.halt = false; b.dwell -= dt; }
         else if (b.out) {                                                             // an express bus beyond its gateway: out of the map, away a while, back in
-          const o = b.out, v = C.BUS_SPEED * this.T(L).speed * this.speedF * dt; b.halt = false;
+          const o = b.out, v = C.BUS_SPEED * this.T(L).speed * this.speedF * (b.hw ? this.hwOf(L.type) || 1 : 1) * dt; b.halt = false;
           if (o.ph > 0) { o.d += v; if (o.d >= o.len) { o.d = o.len; o.ph = 0; o.wait = C.AWAY_SEC; } }
           else if (o.ph === 0) { o.wait -= dt; if (o.wait <= 0) o.ph = -1; }
           else { o.d -= v; if (o.d <= 0) { b.out = null; this.arrive(b, true); } }
@@ -657,7 +658,7 @@
           b.halt = false;
           if (L.loop && b.dir < 0 && b.idx === 0) { b.idx = L.stops.length; b.d = P.len; }      // a loop run backwards: wrap to the far end
           const target = P.stopD[b.idx + b.dir];
-          b.d += b.dir * C.BUS_SPEED * this.T(L).speed * (this.T(L).track ? this.railF : this.speedF) * dt;
+          b.d += b.dir * C.BUS_SPEED * this.T(L).speed * (this.T(L).track ? this.railF : this.speedF) * (b.hw ? this.hwOf(L.type) || 1 : 1) * dt;
           if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; if (L.loop && b.idx >= L.stops.length) { b.idx = 0; b.d = 0; } this.arrive(b); }
         }
         this.place(b);
@@ -718,7 +719,7 @@
       if (stop._out && stop._out.g === g) return stop._out;
       if (this.cx === undefined) { let x = 0, y = 0; for (const n of this.nodes) { x += n.x; y += n.y; } this.cx = x / this.nodes.length; this.cy = y / this.nodes.length; }
       const far = n => (this.nodes[n].x - this.cx) ** 2 + ((this.nodes[n].y - this.cy) * 2) ** 2;
-      const pts = [], add = pc => { const off = pts.length ? pts[pts.length - 1].d : 0; for (let i = pts.length ? 1 : 0; i < pc.length; i++) pts.push({ x: pc[i].x, y: pc[i].y, fy: pc[i].fy, d: off + pc[i].d, tun: pc[i].tun }); };
+      const pts = [], add = pc => { const off = pts.length ? pts[pts.length - 1].d : 0; for (let i = pts.length ? 1 : 0; i < pc.length; i++) pts.push({ x: pc[i].x, y: pc[i].y, fy: pc[i].fy, d: off + pc[i].d, tun: pc[i].tun, hw: pc[i].hw }); };
       const q = this.snap(g.x, g.y, 60), r = q && this.route(stop, q, 1);
       if (r) { add(r.pts);
         let cur = far(q.e.a) > far(q.e.b) ? q.e.a : q.e.b, prev = q.e;
@@ -784,7 +785,7 @@
       if (pts.length < 2) return;
       while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].d <= d) lo = m; else hi = m; }
       const A = pts[lo], B = pts[hi], f = clamp((d - A.d) / ((B.d - A.d) || 1), 0, 1);
-      b.x = A.x + (B.x - A.x) * f; b.y = A.y + (B.y - A.y) * f; b.fy = A.fy + (B.fy - A.fy) * f; b.tun = B.tun;
+      b.x = A.x + (B.x - A.x) * f; b.y = A.y + (B.y - A.y) * f; b.fy = A.fy + (B.fy - A.fy) * f; b.tun = B.tun; b.hw = B.hw;
       const dx = (B.x - A.x) * dir;
       if (Math.abs(dx) > 0.5) b.face = dx > 0 ? 1 : -1;
       const gx = (B.x - A.x) * dir * this.mx, gy = (B.y - A.y) * dir * this.my;   // heading on the ground

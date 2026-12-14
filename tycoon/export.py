@@ -137,18 +137,18 @@ def road_graph(highways, view, terr, box):
         for ln in getattr(g, "geoms", [g]):
             if ln.geom_type == "LineString" and ln.length > 1:
                 c = np.round(np.asarray(ln.coords)[:, :2], 1)
-                lines.append((c, t["highway"] in MAJOR, "_tunnel" in t, ROAD_W.get(t["highway"], 6)))
+                lines.append((c, t["highway"] in MAJOR, "_tunnel" in t, ROAD_W.get(t["highway"], 6), int(t["highway"] == "motorway")))
     use = {}
-    for c, _, _, _ in lines:
+    for c, _, _, _, _ in lines:
         for k, p in enumerate(map(tuple, c)):
             use[p] = use.get(p, 0) + (2 if k in (0, len(c) - 1) else 1)
     edges = []
-    for c, major, tun, wd in lines:
+    for c, major, tun, wd, hw in lines:
         start = 0
         for k in range(1, len(c)):
             if use[tuple(c[k])] >= 2 or k == len(c) - 1:
                 if k > start:
-                    edges.append((c[start:k + 1], major, tun, wd))
+                    edges.append((c[start:k + 1], major, tun, wd, hw))
                 start = k
     # largest connected component
     parent = {}
@@ -158,10 +158,10 @@ def road_graph(highways, view, terr, box):
             parent[a] = parent[parent[a]]
             a = parent[a]
         return a
-    for c, _, _, _ in edges:
+    for c, _, _, _, _ in edges:
         parent[find(tuple(c[0]))] = find(tuple(c[-1]))
     size = {}
-    for c, _, _, _ in edges:
+    for c, _, _, _, _ in edges:
         r = find(tuple(c[0]))
         size[r] = size.get(r, 0) + 1
     root = max(size, key=size.get)
@@ -175,16 +175,16 @@ def road_graph(highways, view, terr, box):
             s = _screen(view, terr, box, f)[0]
             nodes.append([int(round(f[0, 0])), int(round(f[0, 1])), int(round(s[0])), int(round(s[1]))])
         return ids[p]
-    for c, major, tun, wd in edges:
+    for c, major, tun, wd, hw in edges:
         ln = shapely.LineString(c)
         cs = np.asarray(ln.simplify(1.5).coords)
         f = view.ground(cs)
         s = _screen(view, terr, box, f)
         pts = np.column_stack([f, s])[1:-1]
         out.append([nid(tuple(c[0])), nid(tuple(c[-1])), round(ln.length, 1), int(major), int(tun),
-                    [int(round(v)) for v in pts.ravel()], wd])
+                    [int(round(v)) for v in pts.ravel()], wd, hw])
     return {"about": "nodes: [flat_x, flat_y, screen_x, screen_y]; edges: [a, b, length_m, major, tunnel, "
-                     "[flat_x, flat_y, screen_x, screen_y, ... interior polyline points], width_m]",
+                     "[flat_x, flat_y, screen_x, screen_y, ... interior polyline points], width_m, motorway]",
             "nodes": nodes, "edges": out}
 
 
