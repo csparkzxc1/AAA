@@ -110,7 +110,7 @@
       // ---- demand
       this.demand = demand.points.map(p => ({ t: p.t, w: p.w, w0: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
       // gateways: where commuters from outside the map can be picked up by red (express) lines
-      for (const [name, lon, lat, onHw] of C.GATES) {
+      for (const [name, lon, lat, onHw, width] of C.GATES) {
         const p = this.project(lon, lat); let g = null;
         if (onHw === 2) {                                    // a motorway gateway at a named interchange: the motorway nearest the given point
           let bd = 800 / this.mx; for (const e of this.edges) if (e.hw && !e.tun) for (let k = 1; k < e.x.length - 1 || k === 1; k++) { const i = Math.min(k, e.x.length - 1), d = Math.hypot(e.x[i] - p.x, e.y[i] - p.y);
@@ -121,7 +121,13 @@
           for (const e of this.edges) if (e.hw && !e.tun && e.len > 60) for (const n of [e.a, e.b]) { const q = this.nodes[n], sc = (q.x - cx) * ux + (q.y - cy) * 2 * uy; if (sc > bs) { bs = sc; best = [e, n]; } }
           if (best) { const [e, n] = best, m = clamp(n === e.a ? 120 : e.len - 120, 1, e.len - 1); g = Object.assign({ e, m }, this.pointOnEdge(e, m)); }
         }
-        const hw = !!g; if (!g) g = this.snap(p.x, p.y, 350);
+        const hw = !!g;
+        if (!g && width) {                                   // on the named main road, not on a side street beside it
+          let bd = 350; for (const e of this.edges) if (e.w === width && !e.tun && !e.hw) for (let k = 1; k < e.x.length; k++) {
+            const ax = e.x[k - 1], ay = e.y[k - 1], dx = e.x[k] - ax, dy = e.y[k] - ay, f = clamp(((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(ax + dx * f - p.x, ay + dy * f - p.y);
+            if (d < bd) { bd = d; const m = clamp(e.cm[k - 1] + (e.cm[k] - e.cm[k - 1]) * f, 1, e.len - 1); g = Object.assign({ e, m }, this.pointOnEdge(e, m)); } }
+        }
+        if (!g) g = this.snap(p.x, p.y, 350);
         if (g) this.demand.push({ t: 'g', w: C.GATE_W, w0: C.GATE_W, fx: g.fx, fy: g.fy, x: g.x, y: g.y, name, stop: null, hw });
       }
       this.reset();
