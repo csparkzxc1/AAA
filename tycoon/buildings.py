@@ -142,6 +142,17 @@ def category(cls, style, h, area, zone):
     return "etc"
 
 
+GLASS = [
+    (0.20, "glass1", "glass0", "glass2", "glass1", "grey3", "grey5", 3),     # blue
+    (0.12, "water1", "glass1", "glass2", "glass0", "grey4", "white", 4),     # light blue
+    (0.15, "teal", "rgreen0", "mint1", "rgreen1", "grey3", "grey5", 3),      # green glass
+    (0.15, "grey1", "outline", "grey3", "grey2", "grey2", "grey4", 3),       # black glass
+    (0.10, "navy", "glass0", "water2", "water1", "grey3", "grey5", 4),       # navy with bright bands
+    (0.11, "brown", "soil0", "ochre", "soil2", "grey3", "sand", 3),          # bronze
+    (0.17, "grey5", "grey3", "glass2", "water1", "grey4", "white", 3),       # silver with glass bands
+]
+
+
 def colours(style, r, scheme=None):
     """Colour set for a style. wall = (lit, dark); stripe = (lit, dark) or None."""
     pick = lambda seq, v: seq[min(int(v * len(seq)), len(seq) - 1)]
@@ -153,9 +164,13 @@ def colours(style, r, scheme=None):
         return dict(wall=sc["wall"], roof=sc["roof"], edge="grey2", stripe=("grey2", "grey1"), pitch=3,
                     accent=sc["accent"], cap=sc["cap"], base=sc["base"], apt=True)
     if style == "glass":
-        if r[1] < 0.6:
-            return dict(wall=("glass1", "glass0"), roof="grey3", edge="grey5", stripe=("glass2", "glass1"), pitch=3)
-        return dict(wall=("water1", "glass1"), roof="grey4", edge="white", stripe=("glass2", "glass0"), pitch=4)
+        # curtain walls come in more than blue: (share, lit wall, dark wall, stripe lit, stripe dark, roof, edge, pitch)
+        v, acc = r[1], 0.0
+        for share, w1, w0, s1, s0, rf, ed, pitch in GLASS:
+            acc += share
+            if v < acc:
+                break
+        return dict(wall=(w1, w0), roof=rf, edge=ed, stripe=(s1, s0), pitch=pitch)
     if style == "tower":
         return dict(wall=("grey5", "grey3"), roof="grey4", edge="grey2", stripe=("glass1", "glass0"), pitch=4)
     if style == "school":

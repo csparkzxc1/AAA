@@ -449,7 +449,7 @@ function carsUpdate(real, dt) {
   for (const c of cars) {
     c.d += c.dir * c.sp * dt * (c.slow === undefined ? 1 : c.slow); c.slow = undefined;
     for (let hop = 0; hop < 3 && (c.d < 0 || c.d > c.e.len); hop++) {      // at a junction: pick another road, main roads preferred
-      const over = c.d < 0 ? -c.d : c.d - c.e.len, ni = c.d < 0 ? c.e.a : c.e.b, opts = sim.nodes[ni].adj.filter(e => e !== c.e && !e.tun);
+      const over = c.d < 0 ? -c.d : c.d - c.e.len, ni = c.d < 0 ? c.e.a : c.e.b, opts = sim.nodes[ni].adj.filter(e => e !== c.e);      // tunnels too: the car drives through unseen
       if (!opts.length) { c.dir = -c.dir; c.d = c.d < 0 ? over : c.e.len - over; continue; }
       const major = opts.filter(e => e.major), ne = major.length && Math.random() < 0.8 ? major[Math.random() * major.length | 0] : opts[Math.random() * opts.length | 0];
       c.e = ne; c.dir = ne.a === ni ? 1 : -1; c.d = c.dir > 0 ? Math.min(over, ne.len) : Math.max(0, ne.len - over);
@@ -582,7 +582,7 @@ function drawCars() {
   ctx.imageSmoothingEnabled = false;
   const S = CAR.S, x0 = cam.x - S, y0 = cam.y - S, x1 = cam.x + W / cam.z + S, y1 = cam.y + H / cam.z + S;
   cars.sort((a, b) => a.fy - b.fy);
-  for (const c of cars) { if (c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1 || hidden(c.x, c.y - 1, c.fy)) continue;
+  for (const c of cars) { if (c.e.tun || c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1 || hidden(c.x, c.y - 1, c.fy)) continue;
     ctx.drawImage(carSprite(c.col, c.ang), c.x - S / 2, c.y - S / 2 - 2); }
 }
 
@@ -910,7 +910,7 @@ function drawNight(vx0, vy0, vx1, vy1, px) {
   }
   // car lights: white ahead, red behind
   if (cam.z >= CAR.MINZ) for (const c of cars) {
-    if (c.x < vx0 || c.x > vx1 || c.y < vy0 || c.y > vy1 || hidden(c.x, c.y - 1, c.fy)) continue;
+    if (c.e.tun || c.x < vx0 || c.x > vx1 || c.y < vy0 || c.y > vy1 || hidden(c.x, c.y - 1, c.fy)) continue;
     let dx = Math.cos(c.ang) / sim.mx, dy = Math.sin(c.ang) / sim.my; const dn = Math.hypot(dx, dy) || 1; dx /= dn; dy /= dn;
     ctx.fillStyle = `rgba(255,244,190,${(0.28 * n.dark).toFixed(2)})`; ctx.beginPath(); ctx.ellipse(c.x + dx * 9, c.y - 2 + dy * 9, 6, 3.5, 0, 0, 7); ctx.fill();
     ctx.fillStyle = '#fff6c8'; ctx.fillRect(c.x + dx * 4 - 1, c.y - 3 + dy * 4, 2, 2);
