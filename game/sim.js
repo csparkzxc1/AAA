@@ -38,6 +38,8 @@
       blue:  { name: '간선', cap: 40, speed: 1,    cost: 600000, fuel: 110000,  fare: 1, pen: 1.6, colors: ['#2f7df6', '#6aa8ff', '#1b56c4', '#22c3e6', '#7a6cf0'] },
       green: { name: '지선', cap: 30, speed: 0.95, cost: 300000, fuel: 60000,  fare: 1, pen: 1.0, colors: ['#34c759', '#86e07a', '#1f9e4a', '#b5d334', '#19b394'] },
       red:   { name: '광역', cap: 45, speed: 1.35, cost: 900000, fuel: 170000, fare: 2, pen: 2.5, maxStops: 5, colors: ['#ff3b30', '#ff8573', '#c9271d', '#ff8a1f', '#e0457b'] },
+      // tram: rails must be laid first (per km of route, never refunded); big, fast and not slowed by rain or snow
+      tram:  { name: '트램', cap: 70, speed: 1.1,  cost: 2500000, fuel: 220000, fare: 1, pen: 3.0, track: 1200000, minW: 11, colors: ['#a855f7', '#d08bff', '#7a2fd0', '#f472d0', '#6d5df5'] },
     },
     RED_LOCAL: 0.3,        // share of ordinary in-town riders willing to pay the express fare when red is their only bus
     XFER_FARE: 0.5,        // a transfer rider pays this share of a fare to the second line (the feeder earns its keep)
@@ -154,6 +156,7 @@
       this.fareF = Math.pow(C.FARE / this.fare, C.FARE_ELAST);
       this.growF = C.GROW ? Math.min(C.GROW[2], C.GROW[0] + C.GROW[1] * (this.day - 1)) : 1;
       const W = C.WEATHER[this.weather] || C.WEATHER.clear;
+      this.railF = this.speedF;                      // trams keep their speed whatever the weather
       this.speedF *= W[4]; this.patienceF *= W[5];
       this.demandF = this.promoF * this.fareF * this.growF * W[3];
       if (this.wage > C.STRIKE_WAGE && this.strike) { this.strike = false; this.notice('임금 인상으로 파업이 끝났습니다', 'good'); }
@@ -183,6 +186,9 @@
       if (this.festNext) this.notice(`내일 ${this.festNext.name}에서 ${this.festName(this.day + 1)}이(가) 열립니다. 임시 증차를 검토하세요`, 'info');
     }
     T(line) { return C.TYPES[line.type]; }
+    /** laying rails for `len` metres of a line of this type (0 for buses) */
+    trackCost(len, type) { const T = C.TYPES[type]; return T.track ? Math.max(1e5, Math.round(len / 1000 * T.track / 1e5) * 1e5) : 0; }
+    payTrack(v) { this.money -= v; this.dayCost += v; this.led.stop += v; }
     runCost(line) { return this.wage + (line ? this.T(line).fuel : C.FUEL) + this.maint; }   // one bus, one day
     dailyRun() { let v = this.promo; for (const b of this.buses) v += this.runCost(b.line); return v; }
     setWage(v) { this.wage = clamp(Math.round(v / 1e4) * 1e4, C.WAGE_MIN, C.WAGE_MAX); this.tune(); }
@@ -238,8 +244,9 @@
     }
 
     /** shortest road path between two stops -> {pts:[{x,y,d,tun}], len} or null */
-    route(A, B, pen = C.MINOR_ROAD_PENALTY) {
+    route(A, B, pen = C.MINOR_ROAD_PENALTY, minW = 0) {
       const k = e => e.major ? 1 : pen;
+      if (A.e.w < minW || B.e.w < minW) return null;                    // rails are only laid on designated (wide) roads
       let best = Infinity, plan = null;
       if (A.e === B.e) { best = Math.abs(A.m - B.m) * k(A.e); plan = { same: true }; }
       const dist = new Float64Array(this.nodes.length).fill(Infinity), prev = new Array(this.nodes.length).fill(null);
@@ -254,6 +261,7 @@
         done[n] = 1;
         if (n === B.e.a || n === B.e.b) need--;
         for (const e of this.nodes[n].adj) {
+          if (e.w < minW) continue;
           const o = e.a === n ? e.b : e.a, nc = c + e.len * k(e);
           if (nc < dist[o]) { dist[o] = nc; prev[o] = { e, from: n }; h.push(nc, o); }
         }
@@ -263,16 +271,17 @@
         if (c < best) { best = c; plan = { end: n }; }
       }
       if (!plan) return null;
-      let pieces = [];
-      if (plan.same) pieces.push(this.slice(A.e, A.m, B.m));
+      let pieces = [], narrow = 0;
+      const nar = (e, m) => { if (e.w < minW) narrow += Math.abs(m); };
+      if (plan.same) { pieces.push(this.slice(A.e, A.m, B.m)); nar(A.e, A.m - B.m); }
       else {
         const chain = [];
         let n = plan.end;
         while (prev[n]) { chain.push(prev[n]); n = prev[n].from; }
         chain.reverse();
-        pieces.push(this.slice(A.e, A.m, n === A.e.a ? 0 : A.e.len));
-        for (const s of chain) pieces.push(s.from === s.e.a ? this.slice(s.e, 0, s.e.len) : this.slice(s.e, s.e.len, 0));
-        pieces.push(this.slice(B.e, plan.end === B.e.a ? 0 : B.e.len, B.m));
+        pieces.push(this.slice(A.e, A.m, n === A.e.a ? 0 : A.e.len)); nar(A.e, n === A.e.a ? A.m : A.e.len - A.m);
+        for (const s of chain) { pieces.push(s.from === s.e.a ? this.slice(s.e, 0, s.e.len) : this.slice(s.e, s.e.len, 0)); nar(s.e, s.e.len); }
+        pieces.push(this.slice(B.e, plan.end === B.e.a ? 0 : B.e.len, B.m)); nar(B.e, plan.end === B.e.a ? B.m : B.e.len - B.m);
       }
       const pts = []; let off = 0;
       for (const pc of pieces) {
@@ -328,10 +337,13 @@
     }
 
     /** path through the given stop ids, or null if two of them are not connected */
+    noPath(type) { const w = C.TYPES[type].minW; return w ? `${C.TYPES[type].name} 궤도는 보라색으로 표시된 큰길(폭 ${w}m 이상)에만 놓을 수 있습니다` : '도로로 연결할 수 없습니다'; }
+    /** can a line of this type stop here / run along this road? */
+    fits(e, type) { return e.w >= (C.TYPES[type].minW || 0); }
     buildPath(ids, type = 'blue') {
       const pts = [], stopD = [0]; let off = 0;
       for (let i = 1; i < ids.length; i++) {
-        const r = this.route(this.stopOf(ids[i - 1]), this.stopOf(ids[i]), C.TYPES[type].pen);
+        const r = this.route(this.stopOf(ids[i - 1]), this.stopOf(ids[i]), C.TYPES[type].pen, C.TYPES[type].minW || 0);
         if (!r) return null;
         for (let k = pts.length ? 1 : 0; k < r.pts.length; k++) pts.push({ x: r.pts[k].x, y: r.pts[k].y, fy: r.pts[k].fy, d: off + r.pts[k].d, tun: r.pts[k].tun });
         off += r.len; stopD.push(off);
@@ -349,12 +361,15 @@
       if (new Set(ids).size !== ids.length) return '같은 정류장을 두 번 넣을 수 없습니다';
       if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
       const path = this.buildPath(ids0, type);
-      if (!path) return '도로로 연결할 수 없습니다';
+      if (!path) return this.noPath(type);
+      const rails = this.trackCost(path.len, type);
+      if (rails > this.money) return `궤도 건설비 ₩${rails / 1e4}만이 부족합니다`;
+      if (rails) this.payTrack(rails);
       const id = this.nextLine++, same = this.lines.filter(l => l.type === type);
       const color = T.colors.find(c => !same.some(l => l.color === c)) || T.colors[same.length % T.colors.length];
       const line = { id, type, color, loop, stops: ids.slice(), path, buses: 0, pax: 0, income: 0, cost: 0, last: null };
       this.lines.push(line); line.no = id + 1;
-      this.notice(`${line.no}번 ${T.name}${loop ? ' 순환' : ''} 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km)`);
+      this.notice(`${line.no}번 ${T.name}${loop ? ' 순환' : ''} 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km${rails ? ', 궤도 건설비 ₩' + rails / 1e4 + '만' : ''})`);
       for (const id of ids) this.stopOf(id).lines.push(line);
       this.rebuildPairs();
       return null;
@@ -368,7 +383,12 @@
       if (new Set(ids).size !== ids.length) return '같은 정류장을 두 번 넣을 수 없습니다';
       if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
       const path = this.buildPath(ids0, line.type);
-      if (!path) return '도로로 연결할 수 없습니다';
+      if (!path) return this.noPath(line.type);
+      if (T.track && !line._retype && path.len > line.path.len + 50) {                   // new rails for the extra length
+        const rails = this.trackCost(path.len - line.path.len, line.type);
+        if (rails > this.money) return `궤도 연장비 ₩${rails / 1e4}만이 부족합니다`;
+        this.payTrack(rails); this.notice(`${line.no}번 트램 궤도 연장 ₩${rails / 1e4}만`);
+      }
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
       line.stops = ids.slice(); line.path = path; line.loop = loop; if (!loop) line.both = false;
       for (const id of ids) this.stopOf(id).lines.push(line);
@@ -388,22 +408,23 @@
       return this.setLineStops(line, run === 'open' ? line.stops.slice() : line.stops.concat(line.stops[0]));
     }
     /** what changing a line to another bus type costs (negative = money back) */
-    typeCost(line, type) { const d = (C.TYPES[type].cost - this.T(line).cost) * line.buses; return d > 0 ? d : d * C.REFUND; }
+    typeCost(line, type) { const d = (C.TYPES[type].cost - this.T(line).cost) * line.buses; return (d > 0 ? d : d * C.REFUND) + this.trackCost(line.path.len, type); }
     setLineType(line, type) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       const T = C.TYPES[type];
       if (!T || type === line.type) return null;
       if (T.maxStops && line.stops.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
       const ids0 = line.loop ? line.stops.concat(line.stops[0]) : line.stops, path = this.buildPath(ids0, type);
-      if (!path) return '도로로 연결할 수 없습니다';
+      if (!path) return this.noPath(type);
       const cost = this.typeCost(line, type);
       if (cost > this.money) return '자금이 부족합니다';
       if (cost > 0) { this.money -= cost; this.dayCost += cost; this.led.bus += cost; } else if (cost < 0) this.refund(-cost);
       const same = this.lines.filter(l => l.type === type);
       line.type = type; line.color = T.colors.find(c => !same.some(l => l.color === c)) || T.colors[same.length % T.colors.length];
       for (const b of this.buses) if (b.line === line) b.cap = T.cap;
-      this.notice(`${line.no}번 노선을 ${T.name}버스로 변경`);
-      return this.setLineStops(line, ids0);
+      this.notice(`${line.no}번 노선을 ${T.name}${T.track ? '으로' : '버스로'} 변경`);
+      line._retype = true; const err = this.setLineStops(line, ids0); line._retype = false;
+      return err;
     }
     removeLine(line) {
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
@@ -629,7 +650,7 @@
           b.halt = false;
           if (L.loop && b.dir < 0 && b.idx === 0) { b.idx = L.stops.length; b.d = P.len; }      // a loop run backwards: wrap to the far end
           const target = P.stopD[b.idx + b.dir];
-          b.d += b.dir * C.BUS_SPEED * this.T(L).speed * this.speedF * dt;
+          b.d += b.dir * C.BUS_SPEED * this.T(L).speed * (this.T(L).track ? this.railF : this.speedF) * dt;
           if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; if (L.loop && b.idx >= L.stops.length) { b.idx = 0; b.d = 0; } this.arrive(b); }
         }
         this.place(b);
