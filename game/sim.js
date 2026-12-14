@@ -65,6 +65,9 @@
   const tri = (h, a, p, b) => h <= a || h >= b ? 0 : h < p ? (h - a) / (p - a) : (b - h) / (b - p);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  /** 0, 1/2, 1/4, 3/4, 1/8 ... : spreads the buses of a loop line evenly around it */
+  const vdc = k => { let f = 0.5, v = 0; for (; k; k >>= 1, f /= 2) if (k & 1) v += f; return v; };
+
   class Sim {
     constructor(roads, demand, proj) {
       this.C = C; this.proj = proj;
@@ -273,6 +276,7 @@
       if (this.state !== 'play') return '게임이 끝났습니다';
       for (const l of st.lines.slice()) {
         const ids = l.stops.filter(id => id !== st.id);
+        if (l.loop && ids.length >= 3) ids.push(ids[0]);
         if (ids.length < 2 || this.setLineStops(l, ids)) this.removeLine(l);
       }
       this.stops.splice(this.stops.indexOf(st), 1); this.byId.delete(st.id);
@@ -293,38 +297,43 @@
       return { pts, stopD, len: off };
     }
 
-    addLine(ids, type = 'blue') {
+    /** a stop list that ends on its first stop again is a loop line: buses keep circling one way */
+    loopOf(ids) { const loop = ids.length > 3 && ids[0] === ids[ids.length - 1]; return { loop, ids: loop ? ids.slice(0, -1) : ids.slice() }; }
+
+    addLine(ids0, type = 'blue') {
       if (this.state !== 'play') return '게임이 끝났습니다';
-      if (ids.length < 2) return '정류장을 2개 이상 고르세요';
-      const T = C.TYPES[type];
+      if (ids0.length < 2) return '정류장을 2개 이상 고르세요';
+      const T = C.TYPES[type], { loop, ids } = this.loopOf(ids0);
+      if (new Set(ids).size !== ids.length) return '같은 정류장을 두 번 넣을 수 없습니다';
       if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
-      const path = this.buildPath(ids, type);
+      const path = this.buildPath(ids0, type);
       if (!path) return '도로로 연결할 수 없습니다';
       const id = this.nextLine++, same = this.lines.filter(l => l.type === type);
       const color = T.colors.find(c => !same.some(l => l.color === c)) || T.colors[same.length % T.colors.length];
-      const line = { id, type, color, stops: ids.slice(), path, buses: 0, pax: 0, income: 0, cost: 0, last: null };
+      const line = { id, type, color, loop, stops: ids.slice(), path, buses: 0, pax: 0, income: 0, cost: 0, last: null };
       this.lines.push(line); line.no = id + 1;
-      this.notice(`${line.no}번 ${T.name} 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km)`);
+      this.notice(`${line.no}번 ${T.name}${loop ? ' 순환' : ''} 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km)`);
       for (const id of ids) this.stopOf(id).lines.push(line);
       this.rebuildPairs();
       return null;
     }
 
     /** change the stops of an existing line; its buses restart empty from the terminals */
-    setLineStops(line, ids) {
+    setLineStops(line, ids0) {
       if (this.state !== 'play') return '게임이 끝났습니다';
-      if (ids.length < 2) return '정류장을 2개 이상 고르세요';
-      const T = this.T(line);
+      if (ids0.length < 2) return '정류장을 2개 이상 고르세요';
+      const T = this.T(line), { loop, ids } = this.loopOf(ids0);
+      if (new Set(ids).size !== ids.length) return '같은 정류장을 두 번 넣을 수 없습니다';
       if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
-      const path = this.buildPath(ids, line.type);
+      const path = this.buildPath(ids0, line.type);
       if (!path) return '도로로 연결할 수 없습니다';
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
-      line.stops = ids.slice(); line.path = path;
+      line.stops = ids.slice(); line.path = path; line.loop = loop;
       for (const id of ids) this.stopOf(id).lines.push(line);
       let k = 0;
       for (const b of this.buses) if (b.line === line) {
-        const atEnd = k++ % 2 === 1;
-        b.idx = atEnd ? ids.length - 1 : 0; b.dir = atEnd ? -1 : 1; b.d = atEnd ? path.len : 0; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0;
+        const atEnd = !loop && k % 2 === 1, at = loop ? Math.floor(vdc(k) * ids.length) : atEnd ? ids.length - 1 : 0; k++;
+        b.idx = at; b.dir = atEnd ? -1 : 1; b.d = path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0;
       }
       this.rebuildPairs();
       return null;
@@ -356,8 +365,8 @@
       if (this.money < cost) return '자금이 부족합니다';
       this.money -= cost; this.dayCost += cost; this.led.bus += cost;
       // spread new buses over the terminals / directions
-      const atEnd = line.buses % 2 === 1, n = line.stops.length;
-      this.buses.push({ line, idx: atEnd ? n - 1 : 0, dir: atEnd ? -1 : 1, d: atEnd ? line.path.len : 0, dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: ++this.hires,
+      const n = line.stops.length, atEnd = !line.loop && line.buses % 2 === 1, at = line.loop ? Math.floor(vdc(line.buses) * n) : atEnd ? n - 1 : 0;
+      this.buses.push({ line, idx: at, dir: atEnd ? -1 : 1, d: line.path.stopD[at], dwell: C.DWELL, pax: new Map(), xfer: [], cap: this.T(line).cap, load: 0, x: 0, y: 0, tun: 0, face: 1, no: ++this.hires,
         driver: { name: C.SURNAMES[(this.hires * 7 + 3) % C.SURNAMES.length] + C.GIVEN[(this.hires * 11 + 5) % C.GIVEN.length], hired: this.day, pax: 0, today: 0 } });
       line.buses++;
       return null;
@@ -452,7 +461,7 @@
           b.halt = false;
           const target = P.stopD[b.idx + b.dir];
           b.d += b.dir * C.BUS_SPEED * this.T(L).speed * this.speedF * dt;
-          if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; this.arrive(b); }
+          if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; if (L.loop && b.idx >= L.stops.length) { b.idx = 0; b.d = 0; } this.arrive(b); }
         }
         this.place(b);
       }
@@ -520,9 +529,11 @@
         }
         return false;
       });
-      if (b.idx === 0) b.dir = 1; else if (b.idx === n - 1) b.dir = -1;
-      // board everybody whose (next) destination lies ahead on this line
-      for (let i = b.idx + b.dir; i >= 0 && i < n && b.load < b.cap; i += b.dir) {
+      if (L.loop) b.dir = 1; else if (b.idx === 0) b.dir = 1; else if (b.idx === n - 1) b.dir = -1;
+      // board everybody whose (next) destination lies ahead on this line (a loop reaches every other stop)
+      for (let k = 1; k < n && b.load < b.cap; k++) {
+        const i = L.loop ? (b.idx + k) % n : b.idx + k * b.dir;
+        if (i < 0 || i >= n) break;
         const dest = L.stops[i], q = here.wait.get(dest);
         // in-town riders with a cheaper bus to the same stop let the express pass
         if (T.fare > 1 && !here.G && !this.stopOf(dest).G && here.lines.some(l => l.type !== 'red' && l.stops.includes(dest))) continue;

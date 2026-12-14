@@ -136,7 +136,7 @@
   #startB { height: 56px; border: 0; border-radius: 10px; background: #f4d840; color: #15151c; font-size: 18px; font-weight: 800; }
   #startB:disabled { opacity: .4; }
   #boss { font-size: 10px; font-weight: 500; color: #b4b4bc; display: block; overflow: hidden; text-overflow: ellipsis; }
-  #mini { position: fixed; inset: auto; right: 8px; left: auto; bottom: auto; top: calc(118px + env(safe-area-inset-top)); width: 124px; height: auto; z-index: 3; border: 2px solid #4a4a55; border-radius: 8px; background: #15151c; display: none; image-rendering: pixelated; }
+  #mini { position: fixed; inset: auto; right: 8px; left: auto; bottom: auto; top: calc(118px + env(safe-area-inset-top)); width: 124px; height: auto; border: 2px solid #4a4a55; border-radius: 8px; background: #15151c; display: none; image-rendering: pixelated; }
   #miniBig { position: fixed; inset: 0; z-index: 6; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(12,12,18,.92); padding: 12px; }
   #miniBig canvas { position: static; inset: auto; height: auto; width: 100%; max-width: 720px; touch-action: manipulation; border: 2px solid #4a4a55; border-radius: 8px; image-rendering: pixelated; }
   #miniBig .lg { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: center; font-size: 13px; font-weight: 600; }
@@ -225,7 +225,8 @@ const CITIES = {
 };
 const QS = new URLSearchParams(location.search), store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const cleared = store.get('cleared', []);
-const open_ = k => !CITIES[k].needs || cleared.includes(CITIES[k].needs) || QS.has('unlock');
+const LOCK = QS.has('lock');   // every city is open by default; add ?lock to play the stages in order
+const open_ = k => !LOCK || !CITIES[k].needs || cleared.includes(CITIES[k].needs);
 let CITY = [QS.get('city'), store.get('city', null), 'gyeongju'].find(k => CITIES[k] && open_(k));
 const CONF = CITIES[CITY];
 Object.assign(BusSim.C, { GOAL: CONF.goal, START_MONEY: CONF.money, GATES: CONF.gates }, CONF.tune || {});
@@ -233,7 +234,7 @@ document.title = CONF.name + ' 버스 타이쿤';
 $('bootSub').textContent = CONF.name + ' — ' + CONF.tag;
 for (const [k, c] of Object.entries(CITIES)) { const b = document.createElement('button'); b.type = 'button'; b.className = k === CITY ? 'on' : ''; b.disabled = !open_(k);
   b.innerHTML = `${open_(k) ? '' : '🔒 '}${c.name}${cleared.includes(k) ? ' ✓' : ''}<small>${open_(k) ? c.tag : CITIES[c.needs].name + ' 클리어 후 열림'}</small>`;
-  b.onclick = () => { if (k === CITY) return; store.set('city', k); const n = $('nameIn').value.trim(); if (n) try { localStorage.setItem('bossName', n); } catch (e) {} location.search = '?city=' + k + (QS.has('unlock') ? '&unlock' : ''); };
+  b.onclick = () => { if (k === CITY) return; store.set('city', k); const n = $('nameIn').value.trim(); if (n) try { localStorage.setItem('bossName', n); } catch (e) {} location.search = '?city=' + k + (LOCK ? '&lock' : ''); };
   $('cityRow').appendChild(b); }
 
 // ---------------------------------------------------------------- loading
@@ -502,9 +503,38 @@ function display(path) {
   return path._disp = out;
 }
 
-function pathStroke(path, color, w) {
+/** where several lines run along the same road, give each its own lane so every colour stays visible */
+let laneSig = '';
+function lanes() {
+  const sig = sim.lines.map(l => l.id + ':' + l.path.pts.length + ':' + Math.round(l.path.len)).join('|');
+  if (sig === laneSig && sim.lines.every(l => l.path._lane && l.path._lane.length === display(l.path).length)) return;
+  laneSig = sig;
+  const G = 5, cells = new Map(), key = (x, y) => Math.round(x / G) * 100003 + Math.round(y / G);
+  for (const l of sim.lines) for (const p of display(l.path)) { const k = key(p.x, p.y); let s = cells.get(k); if (!s) cells.set(k, s = new Set()); s.add(l.id); }
+  for (const l of sim.lines) {
+    const pts = display(l.path), raw = new Float32Array(pts.length), out = [];
+    for (let i = 0; i < pts.length; i++) {
+      const here = new Set();
+      for (let dx = -G; dx <= G; dx += G) for (let dy = -G; dy <= G; dy += G) { const s = cells.get(key(pts[i].x + dx, pts[i].y + dy)); if (s) for (const id of s) here.add(id); }
+      if (here.size > 1) { const ids = [...here].sort((a, b) => a - b); raw[i] = ids.indexOf(l.id) - (ids.length - 1) / 2; }
+    }
+    for (let i = 0; i < pts.length; i++) {
+      let m = 0, c = 0;
+      for (let j = Math.max(0, i - 3); j <= Math.min(pts.length - 1, i + 3); j++) { m += raw[j]; c++; }
+      const A = pts[Math.max(0, i - 2)], B = pts[Math.min(pts.length - 1, i + 2)];
+      let dx = B.x - A.x, dy = B.y - A.y; const n = Math.hypot(dx, dy) || 1;
+      if (dx < 0 || (dx === 0 && dy < 0)) { dx = -dx; dy = -dy; }       // same side whichever way the line runs
+      out.push({ nx: -dy / n, ny: dx / n, m: m / c });
+    }
+    l.path._lane = out;
+  }
+}
+
+function pathStroke(path, color, w, lane) {
   // solid where the road is visible; faint dashes in tunnels and behind buildings
-  const pts = display(path);
+  let pts = display(path);
+  if (lane && path._lane && path._lane.length === pts.length) { const o = (w + 2.5) / cam.z, L = path._lane;
+    pts = pts.map((p, i) => L[i].m ? { x: p.x + L[i].nx * L[i].m * o, y: p.y + L[i].ny * L[i].m * o, k: p.k } : p); }
   for (const hid of [1, 0]) {
     ctx.beginPath();
     let open = false;
@@ -586,8 +616,9 @@ function draw() {
     ctx.beginPath(); ctx.arc(p.x, p.y - 14 * px, 7 * px, 0, 7); ctx.fillStyle = '#f4d840'; ctx.fill(); ctx.strokeStyle = '#15151c'; ctx.lineWidth = 2 * px; ctx.stroke();
   }
   const selLine = sel && sel.type === 'line' ? sel.line : null;
-  for (const l of sim.lines) if (l !== selLine && l !== editing) pathStroke(l.path, l.color, mode === "bus" ? 6 : 4);
-  if (selLine && selLine !== editing) pathStroke(selLine.path, selLine.color, 8);
+  lanes();
+  for (const l of sim.lines) if (l !== selLine && l !== editing) pathStroke(l.path, l.color, mode === "bus" ? 6 : 4, true);
+  if (selLine && selLine !== editing) pathStroke(selLine.path, selLine.color, 8, true);
   if (draftPath) pathStroke(draftPath, editing ? '#f4f4f0' : sim.C.TYPES[draftType].colors[1], 4);
 
   drawCars();
@@ -687,7 +718,7 @@ function panelInfo() {
   if (!sel) return;
   const C = sim.C; let h = '';
   if (sel.type === 'line') { const l = sel.line;
-    h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · 버스 ${l.buses}대 · 편도 ${(l.path.len / 1000).toFixed(1)}km<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
+    h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · 버스 ${l.buses}대 · ${l.loop ? '순환 한 바퀴' : '편도'} ${(l.path.len / 1000).toFixed(1)}km<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
       (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '');
   } else if (sel.type === 'stop') { const s = sel.stop;
     h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.join(', ') : ''}<br>대기 ${s.waiting}명 · ` +
@@ -712,11 +743,11 @@ function select(x) {
   if (sel.type === 'line') { const l = sel.line;
     btn(`버스 +1<br><small>₩${won(sim.T(l).cost)}</small>`, 'go', () => { const e = sim.addBus(l); if (e) toast(e); panelInfo(); });
     btn(`버스 −1<br><small>+₩${won(sim.T(l).cost * C.REFUND)}</small>`, '', () => { const e = sim.removeBus(l); if (e) toast(e); panelInfo(); });
-    btn('정류장<br>수정', '', () => { select(null); editing = l; draft = l.stops.slice(); draftPath = l.path; setMode('line'); });
+    btn('정류장<br>수정', '', () => { select(null); editing = l; draft = l.loop ? l.stops.concat(l.stops[0]) : l.stops.slice(); draftPath = l.path; setMode('line'); });
     twice('노선<br>삭제', () => { sim.removeLine(l); select(null); toast('노선을 삭제했습니다'); });
   } else if (sel.type === 'pick') {
     for (const [k, T] of Object.entries(C.TYPES).filter(e => CONF.types.includes(e[0]))) { const b = btn(`${T.name}<br><small>₩${won(T.cost)}</small>`, 'ty' + (k === draftType ? ' on' : ''), () => {
-        if (T.maxStops && draft.length > T.maxStops) return toast(`${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`);
+        if (T.maxStops && new Set(draft).size > T.maxStops) return toast(`${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`);
         draftType = k; draftPath = draft.length >= 2 ? sim.buildPath(draft, draftType) : null; select({ type: 'pick' }); });
       b.style.background = T.colors[0]; }
   } else if (sel.type === 'stop') { const s = sel.stop;
@@ -877,8 +908,8 @@ function setMode(m) {
   $('bLineS').textContent = mode === 'line' ? (editing ? '탭하면 저장' : draft.length >= 2 ? '탭하면 완성' : '탭하면 취소') : '정류장 잇기';
   $('hint').innerHTML = {
     stop: '도로를 탭하면 그 자리의 수요를 미리 봅니다 (반경 300m)<br><b style="color:#ff9628">●주거</b> <b style="color:#3ca0ff">●업무</b> <b>■거점</b>' + (CONF.gates.length ? ' <b style="color:#ff3b30">■광역 관문</b>' : ''),
-    line: editing ? `노선 수정: 끝 정류장을 탭하면 빼고, 다른 정류장을 탭하면 이어 붙입니다 (${draft.length}개) — <b>노선</b> 버튼으로 저장`
-      : draft.length ? `정류장 ${draft.length}개 선택 — 계속 탭하고 <b>노선</b> 버튼으로 완성` : (CONF.types.length > 1 ? '버스 종류를 고르고 ' : '') + '정류장을 순서대로 탭하세요. 다른 노선과 정류장을 공유하면 환승됩니다',
+    line: editing ? `노선 수정: 끝 정류장을 탭하면 빼고, 다른 정류장을 탭하면 이어 붙입니다 (${new Set(draft).size}개) — <b>노선</b> 버튼으로 저장`
+      : draft.length ? `정류장 ${new Set(draft).size}개 선택${draft.length > 3 && draft[0] === draft[draft.length - 1] ? ' · 순환' : ''} — 계속 탭하고 <b>노선</b> 버튼으로 완성${draft.length >= 3 && draft[0] !== draft[draft.length - 1] ? ' · 첫 정류장을 다시 탭하면 순환 노선' : ''}` : (CONF.types.length > 1 ? '버스 종류를 고르고 ' : '') + '정류장을 순서대로 탭하세요. 다른 노선과 정류장을 공유하면 환승됩니다',
     bus: sim.lines.length ? '노선을 탭하면 버스 1대 구매·투입' : '먼저 노선을 만드세요',
   }[mode] || (sim.stops.length ? '정류장이나 노선을 탭하면 정보·수정·삭제' : (boss ? sir() + ', ' : '') + '<b>정류장</b> → <b>노선</b> → <b>버스</b> 순서로 시작하세요. 목표: 하루 승객 ' + sim.C.GOAL.toLocaleString() + '명');
 }
@@ -911,7 +942,11 @@ function tap(sx, sy) {
   } else if (mode === 'line') {
     const best = stopAt(x, y, reach);
     if (!best) return;
-    if (draft.includes(best.id)) { if (draft[draft.length - 1] === best.id) draft.pop(); else return toast('이미 넣은 정류장입니다'); }
+    const closed = draft.length > 3 && draft[0] === draft[draft.length - 1];
+    if (draft[draft.length - 1] === best.id) draft.pop();
+    else if (closed) return toast('순환 노선이 닫혔습니다 — <b>노선</b> 버튼으로 완성하세요');
+    else if (best.id === draft[0] && draft.length >= 3) { draft.push(best.id); toast('순환 노선: 버스가 한 방향으로 계속 돕니다'); }
+    else if (draft.includes(best.id)) return toast(draft.length < 3 ? '순환 노선은 정류장이 3개 이상 필요합니다' : '이미 넣은 정류장입니다 (첫 정류장을 탭하면 순환 노선)');
     else { const T = sim.C.TYPES[editing ? editing.type : draftType];
       if (T.maxStops && draft.length >= T.maxStops) return toast(`${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`);
       draft.push(best.id); }
