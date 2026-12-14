@@ -1,14 +1,14 @@
 // Headless playthroughs on the Dongtan map:  node tools/balance_dongtan.js   (GOAL=n to test a goal)
 const fs = require('fs'), { Sim, C } = require('../game/sim.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/dongtan/data/' + f));
-C.GATES = [['서울 강남 방면', 127.0880, 37.2290], ['수원 영통 방면', 127.0600, 37.2290], ['병점역 방면', 127.0410, 37.2070], ['오산 방면', 127.0750, 37.1560], ['용인 기흥 방면', 127.1380, 37.2200]];
+C.GATES = [['기흥IC · 서울 강남 방면', 127.1025, 37.2225, 2], ['수원 영통 방면', 127.0600, 37.2290], ['병점역 방면', 127.0410, 37.2070], ['오산 방면', 127.0750, 37.1560], ['용인 기흥 방면', 127.1380, 37.2200]];
 const DATA = [J('roads.json'), J('demand.json'), J('projection.json')];
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { stn: [127.0957, 37.2003], samsung: [127.0620, 37.2200], samsungS: [127.0650, 37.2120], meta: [127.0720, 37.2010], hallym: [127.0760, 37.2165], techno: [127.1030, 37.2120],
   north: [127.0990, 37.2070], lake: [127.1080, 37.1690], central: [127.0640, 37.2030], cheonggye: [127.1180, 37.2000], neung: [127.0580, 37.1950], bansong: [127.0700, 37.2080],
   yeongcheon: [127.1050, 37.2150], osan: [127.1120, 37.1900], mokdong: [127.1250, 37.1850], sancheok: [127.1150, 37.1720], jangji: [127.1300, 37.1650], seokwoo: [127.0780, 37.2100],
   gSeoul: [127.0880, 37.2290], gSuwon: [127.0600, 37.2290], gByeongjeom: [127.0410, 37.2070] };
-const stop = (s, k) => { const i = s.stops.findIndex(o => o.key === k); if (i >= 0) return s.stops[i].id; const p = s.project(...P[k]); if (s.addStop(p.x, p.y, 300)) return null; s.stops[s.stops.length - 1].key = k; return s.stops[s.stops.length - 1].id; };
+const stop = (s, k) => { const i = s.stops.findIndex(o => o.key === k); if (i >= 0) return s.stops[i].id; const p = (k === 'gSeoul' && s.demand.find(d => d.t === 'g' && d.hw)) || s.project(...P[k]);  if (s.addStop(p.x, p.y, 300)) return null; s.stops[s.stops.length - 1].key = k; return s.stops[s.stops.length - 1].id; };
 const line = (s, keys, nb, type = 'blue') => { const ids = keys.map(k => stop(s, k)).filter(v => v !== null); const e = s.addLine(ids, type); if (e) { console.log('  !', e); return null; } const l = s.lines[s.lines.length - 1]; for (let i = 0; i < nb; i++) s.addBus(l); return l; };
 function play(name, setup, think, maxDays = 10) {
   const s = new Sim(...DATA); setup(s);

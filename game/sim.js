@@ -110,9 +110,19 @@
       // ---- demand
       this.demand = demand.points.map(p => ({ t: p.t, w: p.w, w0: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
       // gateways: where commuters from outside the map can be picked up by red (express) lines
-      for (const [name, lon, lat] of C.GATES) {
-        const p = this.project(lon, lat), g = this.snap(p.x, p.y, 350);
-        if (g) this.demand.push({ t: 'g', w: C.GATE_W, w0: C.GATE_W, fx: g.fx, fy: g.fy, x: g.x, y: g.y, name, stop: null });
+      for (const [name, lon, lat, onHw] of C.GATES) {
+        const p = this.project(lon, lat); let g = null;
+        if (onHw === 2) {                                    // a motorway gateway at a named interchange: the motorway nearest the given point
+          let bd = 800 / this.mx; for (const e of this.edges) if (e.hw && !e.tun) for (let k = 1; k < e.x.length - 1 || k === 1; k++) { const i = Math.min(k, e.x.length - 1), d = Math.hypot(e.x[i] - p.x, e.y[i] - p.y);
+            if (d < bd) { bd = d; const m = clamp(e.cm[i], 1, e.len - 1); g = Object.assign({ e, m }, this.pointOnEdge(e, m)); } }
+        } else if (onHw) {                                   // a motorway gateway: where the motorway leaves the map in that direction
+          let cx = 0, cy = 0; for (const n of this.nodes) { cx += n.x; cy += n.y; } cx /= this.nodes.length; cy /= this.nodes.length;
+          const ux = p.x - cx, uy = (p.y - cy) * 2; let best = null, bs = -Infinity;
+          for (const e of this.edges) if (e.hw && !e.tun && e.len > 60) for (const n of [e.a, e.b]) { const q = this.nodes[n], sc = (q.x - cx) * ux + (q.y - cy) * 2 * uy; if (sc > bs) { bs = sc; best = [e, n]; } }
+          if (best) { const [e, n] = best, m = clamp(n === e.a ? 120 : e.len - 120, 1, e.len - 1); g = Object.assign({ e, m }, this.pointOnEdge(e, m)); }
+        }
+        const hw = !!g; if (!g) g = this.snap(p.x, p.y, 350);
+        if (g) this.demand.push({ t: 'g', w: C.GATE_W, w0: C.GATE_W, fx: g.fx, fy: g.fy, x: g.x, y: g.y, name, stop: null, hw });
       }
       this.reset();
     }
@@ -293,9 +303,17 @@
     }
 
     // ---- player actions (return an error string or null)
+    /** where a tapped stop goes: an ordinary road, or the motorway next to a motorway gateway (an expressway bus stop) */
+    stopSnap(x, y, maxDist) {
+      const s = this.snap(x, y, maxDist);
+      if (!s || !s.e.hw) return s;
+      for (const d of this.demand) if (d.t === 'g' && d.hw && Math.hypot((d.fx - s.fx) * this.mx, (d.fy - s.fy) * this.my) < C.RADIUS) return s;
+      return this.snap(x, y, maxDist, true);
+    }
+    hwStop(ids, type) { return type !== 'red' && ids.some(id => this.stopOf(id).e.hw) ? '고속도로 정류장에는 광역버스만 설 수 있습니다' : null; }
     addStop(x, y, maxDist) {
       if (this.state !== 'play') return '게임이 끝났습니다';
-      const s = this.snap(x, y, maxDist, true);                          // never on a motorway
+      const s = this.stopSnap(x, y, maxDist);
       if (!s) return '도로 가까이를 탭하세요';
       for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) return '다른 정류장과 너무 가깝습니다';
       if (this.money < C.STOP_COST) return '자금이 부족합니다';
@@ -309,9 +327,9 @@
     /** what a stop tapped at (x, y) would catch: {x,y,fx,fy,R,O,H,names,score,err} or null off-road.
      *  Counts only demand this stop would win (nearer than any existing stop). */
     previewStop(x, y, maxDist) {
-      const s = this.snap(x, y, maxDist, true);                          // never on a motorway
+      const s = this.stopSnap(x, y, maxDist);
       if (!s) return null;
-      const pv = { x: s.x, y: s.y, fx: s.fx, fy: s.fy, R: 0, O: 0, H: 0, G: 0, names: [], err: null };
+      const pv = { x: s.x, y: s.y, fx: s.fx, fy: s.fy, R: 0, O: 0, H: 0, G: 0, names: [], err: null, hw: !!s.e.hw };
       for (const o of this.stops) if (Math.hypot((o.fx - s.fx) * this.mx, (o.fy - s.fy) * this.my) < 60) pv.err = '다른 정류장과 너무 가깝습니다';
       const R2 = C.RADIUS * C.RADIUS;
       for (const d of this.demand) {
@@ -341,7 +359,7 @@
     hwOf(type) { const h = C.TYPES[type].hw; return h === undefined ? 1 : h; }
     noPath(type) { const w = C.TYPES[type].minW; return w ? `${C.TYPES[type].name} 궤도는 보라색으로 표시된 큰길(폭 ${w}m 이상)에만 놓을 수 있습니다` : '도로로 연결할 수 없습니다'; }
     /** can a line of this type stop here / run along this road? */
-    fits(e, type) { return e.w >= (C.TYPES[type].minW || 0) && !(e.hw && !this.hwOf(type)); }
+    fits(e, type) { return e.w >= (C.TYPES[type].minW || 0) && !(e.hw && type !== 'red'); }
     buildPath(ids, type = 'blue') {
       const pts = [], stopD = [0]; let off = 0;
       for (let i = 1; i < ids.length; i++) {
@@ -362,6 +380,7 @@
       const T = C.TYPES[type], { loop, ids } = this.loopOf(ids0);
       if (new Set(ids).size !== ids.length) return '같은 정류장을 두 번 넣을 수 없습니다';
       if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
+      if (this.hwStop(ids, type)) return this.hwStop(ids, type);
       const path = this.buildPath(ids0, type);
       if (!path) return this.noPath(type);
       const rails = this.trackCost(path.len, type);
@@ -384,6 +403,7 @@
       const T = this.T(line), { loop, ids } = this.loopOf(ids0);
       if (new Set(ids).size !== ids.length) return '같은 정류장을 두 번 넣을 수 없습니다';
       if (T.maxStops && ids.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
+      if (this.hwStop(ids, line.type)) return this.hwStop(ids, line.type);
       const path = this.buildPath(ids0, line.type);
       if (!path) return this.noPath(line.type);
       if (T.track && !line._retype && path.len > line.path.len + 50) {                   // new rails for the extra length
@@ -416,6 +436,7 @@
       const T = C.TYPES[type];
       if (!T || type === line.type) return null;
       if (T.maxStops && line.stops.length > T.maxStops) return `${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`;
+      if (this.hwStop(line.stops, type)) return this.hwStop(line.stops, type);
       const ids0 = line.loop ? line.stops.concat(line.stops[0]) : line.stops, path = this.buildPath(ids0, type);
       if (!path) return this.noPath(type);
       const cost = this.typeCost(line, type);
@@ -726,7 +747,7 @@
         add(this.slice(q.e, q.m, cur === q.e.a ? 0 : q.e.len));
         for (let i = 0; i < 80 && pts[pts.length - 1].d < 500; i++) {                 // keep driving away from the middle of the map until the road ends
           let best = null, bs = far(cur);
-          for (const e of this.nodes[cur].adj) { if (e === prev) continue; const o = e.a === cur ? e.b : e.a, f = far(o) * (e.major ? 1.15 : 1); if (f > bs) { bs = f; best = e; } }
+          for (const e of this.nodes[cur].adj) { if (e === prev) continue; const o = e.a === cur ? e.b : e.a, f = far(o) * (e.major ? 1.15 : 1) * (g.hw && e.hw ? 3 : 1); if (f > bs) { bs = f; best = e; } }
           if (!best || best.len > 700) break;
           add(cur === best.a ? this.slice(best, 0, best.len) : this.slice(best, best.len, 0)); prev = best; cur = best.a === cur ? best.b : best.a;
         }

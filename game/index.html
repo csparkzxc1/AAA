@@ -215,7 +215,7 @@ const CITIES = {
               intro: '넓은 계획도시입니다. 도로가 뻥 뚫려 버스가 빠르고, 초록 지선버스가 열립니다.' },
   dongtan:  { name: '동탄', tag: '3단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2100, money: 6000000,
               gov: '화성시', types: ['blue', 'green', 'red', 'tram'], levers: false, needs: 'sejong', tune: { BUS_SPEED: 175 },
-              gates: [['서울 강남 방면', 127.0880, 37.2290], ['수원 영통 방면', 127.0600, 37.2290], ['병점역 방면', 127.0410, 37.2070], ['오산 방면', 127.0750, 37.1560], ['용인 기흥 방면', 127.1380, 37.2200]],
+              gates: [['기흥IC · 서울 강남 방면', 127.1025, 37.2225, 2], ['수원 영통 방면', 127.0600, 37.2290], ['병점역 방면', 127.0410, 37.2070], ['오산 방면', 127.0750, 37.1560], ['용인 기흥 방면', 127.1380, 37.2200]],
               intro: '서울·수원으로 출퇴근하는 도시입니다. 빨강 광역버스가 열립니다. 지도 가장자리 ■ 관문과 동탄역·삼성을 이어 보세요.' },
   geomdan:  { name: '검단', tag: '4단계 · 자라는 신도시', base: 'cities/geomdan/', start: [126.7000, 37.5960], goal: 2300, money: 6000000,
               gov: '인천 서구', types: ['blue', 'green', 'red'], levers: false, needs: 'dongtan', tune: { BUS_SPEED: 175, GROW: [0.6, 0.1, 1.3] },
@@ -223,7 +223,7 @@ const CITIES = {
               intro: '아직 입주 중인 도시입니다. 첫날 승객은 적지만 매일 10%씩 늘어납니다. 미리 깔아 두세요.' },
   songdo:   { name: '송도', tag: '5단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2500, money: 5000000,
               gov: '인천 연수구', types: ['blue', 'green', 'red', 'tram'], levers: true, needs: 'geomdan', tune: { BUS_SPEED: 150, GROW: [0.7, 0, 0.7] },
-              gates: [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120]],
+              gates: [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120, 1]],
               intro: '바다를 메운 격자 도시입니다. 임금·예산·요금 조절이 열립니다.' },
   junggu:   { name: '서울 중구', tag: '6단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 2700, money: 3000000,
               gov: '서울시', types: ['blue', 'green', 'red', 'tram'], levers: true, gates: BusSim.C.GATES, needs: 'songdo', intro: '마지막 무대입니다. 좁은 도심에서 하루 2,700명에 도전하세요.' },
@@ -1129,7 +1129,7 @@ function panelInfo() {
         red: `요금 2배·급행. 종점이 지도 가장자리 <b style="color:#ff3b30">■관문</b>이면 버스가 지도 밖으로 나가 시외 통근객을 태워 옵니다. 고속도로에서는 1.5배 빨리 달립니다. 정류장 ${T.maxStops}개까지.`,
         tram: '궤도를 먼저 깔아야 합니다(환불 없음). 보라색으로 표시된 큰길에만 놓을 수 있습니다. 정원이 크고 비·눈에도 느려지지 않습니다. 승객이 많은 큰길에 어울립니다.' }[draftType];
   } else { const p = sel.pv, [name, stars] = LEVEL(p.score);
-    h = p.err ? `<span class="neg">${p.err}</span>` : `<b>수요 ${name}</b> <span style="color:#f4d840">${stars}</span><br>주거 ${Math.round(p.R)} · 업무 ${Math.round(p.O)}${p.names.length ? ' · 거점 ' + p.names.join(', ') : ''}` + (p.G ? '<br><b style="color:#ff3b30">■ 광역 관문</b> — 빨강(광역) 노선의 시외 통근객' : '');
+    h = p.err ? `<span class="neg">${p.err}</span>` : `${p.hw ? '<b style="color:#ff503c">고속도로 정류장</b> · 광역버스 전용<br>' : ''}<b>수요 ${name}</b> <span style="color:#f4d840">${stars}</span><br>주거 ${Math.round(p.R)} · 업무 ${Math.round(p.O)}${p.names.length ? ' · 거점 ' + p.names.join(', ') : ''}` + (p.G ? '<br><b style="color:#ff3b30">■ 광역 관문</b> — 빨강(광역) 노선의 시외 통근객' : '');
   }
   $('pInfo').innerHTML = h;
 }
@@ -1316,7 +1316,7 @@ function setMode(m) {
   if (mode === 'line' && !editing && CONF.types.length > 1) select({ type: 'pick' });
   $('bLineS').textContent = mode === 'line' ? (editing ? '탭하면 저장' : draft.length >= 2 ? '탭하면 완성' : '탭하면 취소') : '정류장 잇기';
   $('hint').innerHTML = {
-    stop: '도로를 탭하면 그 자리의 수요를 미리 봅니다 (반경 300m)<br><b style="color:#ff9628">●주거</b> <b style="color:#3ca0ff">●업무</b> <b>■거점</b>' + (CONF.gates.length ? ' <b style="color:#ff3b30">■광역 관문</b>' : '') + (sim && sim.edges.some(e => e.hw) ? '<br><b style="color:#ff503c">- - 고속도로</b>에는 정류장을 지을 수 없습니다' : ''),
+    stop: '도로를 탭하면 그 자리의 수요를 미리 봅니다 (반경 300m)<br><b style="color:#ff9628">●주거</b> <b style="color:#3ca0ff">●업무</b> <b>■거점</b>' + (CONF.gates.length ? ' <b style="color:#ff3b30">■광역 관문</b>' : '') + (sim && sim.edges.some(e => e.hw) ? '<br><b style="color:#ff503c">- - 고속도로</b> 정류장은 ■관문 옆에만 (광역 전용)' : ''),
     line: editing ? `노선 수정: 노선의 정류장을 탭하면 빼고, 다른 정류장을 탭하면 가장 가까운 자리에 끼워 넣습니다 (${new Set(draft).size}개) — <b>노선</b> 버튼으로 저장`
       : draft.length ? `정류장 ${new Set(draft).size}개 선택${draft.length > 3 && draft[0] === draft[draft.length - 1] ? ' · 순환' : ''} — 계속 탭하고 <b>노선</b> 버튼으로 완성${draft.length >= 3 && draft[0] !== draft[draft.length - 1] ? ' · 첫 정류장을 다시 탭하면 순환 노선' : ''}` : (CONF.types.length > 1 ? '버스 종류를 고르고 ' : '') + '정류장을 순서대로 탭하세요. 다른 노선과 정류장을 공유하면 환승됩니다',
     bus: sim.lines.length ? '노선을 탭하면 버스 1대 구매·투입' : '먼저 노선을 만드세요',
@@ -1371,7 +1371,7 @@ function tap(sx, sy) {
     else if (draft.includes(best.id)) return toast(draft.length < 3 ? '순환 노선은 정류장이 3개 이상 필요합니다' : '이미 넣은 정류장입니다 (첫 정류장을 탭하면 순환 노선)');
     else { const T = sim.C.TYPES[editing ? editing.type : draftType];
       if (T.maxStops && draft.length >= T.maxStops) return toast(`${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`);
-      if (!sim.fits(sim.stopOf(best.id).e, editing ? editing.type : draftType)) return toast(sim.noPath(editing ? editing.type : draftType));
+      if (!sim.fits(sim.stopOf(best.id).e, editing ? editing.type : draftType)) return toast(sim.hwStop([best.id], editing ? editing.type : draftType) || sim.noPath(editing ? editing.type : draftType));
       draft.push(best.id); }
     const ty = editing ? editing.type : draftType;
     draftPath = draft.length >= 2 ? sim.buildPath(draft, ty) : null;
