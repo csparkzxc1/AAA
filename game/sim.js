@@ -324,14 +324,15 @@
     lotHeat(d) { return 1 + C.LOT.HEAT * ((d.stop && d.stop.heat) || 0); }                 // a stop's heat creeps towards how busy it was yesterday
     lotValue(d) { return Math.round((C.LOT.BASE + Math.min(d.w0, C.LOT.W_MAX) * C.LOT.PER_W) * this.lotHeat(d) / 1e4) * 1e4; }
     lotRent(d) { return Math.round(this.lotValue(d) * C.LOT.RENT / 1e3) * 1e3; }
-    lotsOf(stop) { return this.demand.filter(d => d.stop === stop && (d.t === 'r' || d.t === 'o')).sort((a, b) => b.w0 - a.w0); }
+    lotsOf(stop) { return this.demand.filter(d => d.stop === stop && (d.t === 'o' || d.own)).sort((a, b) => b.w0 - a.w0); }
     get lots() { return this.demand.filter(d => d.own); }
     rentAll() { let r = 0; for (const d of this.demand) if (d.own) r += this.lotRent(d); return r; }
     get worth() { let v = this.money; for (const d of this.demand) if (d.own) v += this.lotValue(d); for (const b of this.buses) v += this.T(b.line).cost * C.REFUND; return v; }
     buyLot(d) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       if (d.own) return '이미 보유한 부동산입니다';
-      if (!d.stop || (d.t !== 'r' && d.t !== 'o')) return '내 정류장 300m 안의 부동산만 살 수 있습니다';
+      if (d.t !== 'o') return '업무용 빌딩만 살 수 있습니다';
+      if (!d.stop) return '내 정류장 300m 안의 빌딩만 살 수 있습니다';
       const v = this.lotValue(d); if (v > this.money) return '자금이 부족합니다';
       this.money -= v; this.dayCost += v; this.led.land += v; d.own = { paid: v, day: this.day };
       return null;
