@@ -1,7 +1,8 @@
 // Headless playthroughs to check the balance:  node tools/balance.js
 const fs = require('fs'), { Sim, C } = require('../game/sim.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/data/' + f));
-const DATA = [J('roads.json'), J('demand.json'), J('projection.json')];
+const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
+const withB = s => { if (BLD) s.setBuildings(BLD); return s; };
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 
 const P = {  // lon, lat
@@ -13,7 +14,7 @@ const P = {  // lon, lat
   gwanghwamun: [126.9769, 37.5708], seodaemun: [126.9667, 37.5657], chungjeongno: [126.9637, 37.5598],
   huam: [126.9772, 37.5497], haebang: [126.9853, 37.5450], sookmyung: [126.9722, 37.5452], oksu: [127.0165, 37.5430], geumho: [127.0158, 37.5482],
 };
-function mk() { return new Sim(...DATA); }
+function mk() { return withB(new Sim(...DATA)); }
 function stopAt(s, key) { const p = s.project(...P[key]); const e = s.addStop(p.x, p.y, 300); return e ? null : s.stops.length - 1; }
 function line(s, keys) { const ids = keys.map(k => stopAt(s, k)).filter(v => v !== null); return ids.length >= 2 && !s.addLine(ids) ? s.lines[s.lines.length - 1] : null; }
 

@@ -2,7 +2,8 @@
 const fs = require('fs'), { Sim, C } = require('../game/sim.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/sejong/data/' + f));
 C.GATES = [];
-const DATA = [J('roads.json'), J('demand.json'), J('projection.json')];
+const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
+const withB = s => { if (BLD) s.setBuildings(BLD); return s; };
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { gov: [127.2620, 36.5045], govS: [127.2690, 36.5005], city: [127.2890, 36.4800], lab: [127.3080, 36.4800], term: [127.2817, 36.4672], naseong: [127.2580, 36.4870],
   dodam: [127.2600, 36.5150], jongchon: [127.2470, 36.5020], hosp: [127.2600, 36.5205], lake: [127.2720, 36.4985], first: [127.2550, 36.4760], saerom: [127.2500, 36.4850],
@@ -11,7 +12,7 @@ const P = { gov: [127.2620, 36.5045], govS: [127.2690, 36.5005], city: [127.2890
 const stop = (s, k) => { const i = s.stops.findIndex(o => o.key === k); if (i >= 0) return s.stops[i].id; const p = s.project(...P[k]); if (s.addStop(p.x, p.y, 300)) return null; s.stops[s.stops.length - 1].key = k; return s.stops[s.stops.length - 1].id; };
 const line = (s, keys, nb, type = 'blue') => { const ids = keys.map(k => stop(s, k)).filter(v => v !== null); const e = s.addLine(ids, type); if (e) { console.log('  !', e); return null; } const l = s.lines[s.lines.length - 1]; for (let i = 0; i < nb; i++) s.addBus(l); return l; };
 function play(name, setup, think, maxDays = 10) {
-  const s = new Sim(...DATA); setup(s);
+  const s = withB(new Sim(...DATA)); setup(s);
   while (s.state === 'play' && s.day <= maxDays) { s.update(2); if (think) think(s); }
   console.log(`${name.padEnd(38)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)} money ${(s.money / 1e4 | 0)}만 stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length} pax: ${s.history.map(r => r.pax + (r.grade || '-')).join(' ')}`);
   return s;
@@ -21,7 +22,7 @@ const reinvest = reserve => s => { let best = null, bq = 25;
   if (best && s.money >= C.TYPES[best.type || 'blue'].cost + reserve) s.addBus(best); };
 const randomStops = n => s => { let k = 0; while (k < n) { const e = s.edges[rnd() * s.edges.length | 0]; if (e.tun) continue; if (!s.addStop(e.x[0], e.y[0], 50)) k++; } };
 C.GOAL = +process.env.GOAL || 1e9; C.BUS_SPEED = +process.env.SPEED || 160; C.START_MONEY = +process.env.MONEY || 4000000;   // same overrides as the game's Sejong entry
-{ const s = new Sim(...DATA); console.log('gateways snapped:', s.demand.filter(d => d.t === 'g').map(d => d.name).join(', '));
+{ const s = withB(new Sim(...DATA)); console.log('gateways snapped:', s.demand.filter(d => d.t === 'g').map(d => d.name).join(', '));
   for (const k in P) { const p = s.project(...P[k]), q = s.previewStop(p.x, p.y, 300); console.log(k.padEnd(10), q ? `R ${q.R | 0} O ${q.O | 0} H ${q.H | 0}` : 'no road'); } }
 for (let i = 0; i < 5; i++) play('random 6 stops, 2 lines, 3 buses', s => { randomStops(6)(s); const id = s.stops.map(o => o.id); s.addLine(id.slice(0, 3)); s.addLine(id.slice(3)); s.addBus(s.lines[0]); s.addBus(s.lines[1]); s.addBus(s.lines[0]); }, null, 8);
 const MAIN = ['dodam', 'gov', 'govS', 'naseong', 'saerom'];

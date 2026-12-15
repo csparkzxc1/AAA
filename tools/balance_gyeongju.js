@@ -2,7 +2,8 @@
 const fs = require('fs'), { Sim, C } = require('../game/sim.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/gyeongju/data/' + f));
 C.GATES = [];
-const DATA = [J('roads.json'), J('demand.json'), J('projection.json')];
+const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
+const withB = s => { if (BLD) s.setBuildings(BLD); return s; };
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { terminal: [129.2028, 35.8393], jungang: [129.2087, 35.8430], sangga: [129.2110, 35.8425], seongdong: [129.2176, 35.8447], hwangri: [129.2096, 35.8377], daereung: [129.2125, 35.8383],
   cheomseong: [129.2190, 35.8347], wolji: [129.2266, 35.8347], museum: [129.2283, 35.8293], cityhall: [129.2247, 35.8562], dongguk: [129.1945, 35.8625], hwangseong: [129.2120, 35.8650],
@@ -10,7 +11,7 @@ const P = { terminal: [129.2028, 35.8393], jungang: [129.2087, 35.8430], sangga:
 const stop = (s, k) => { const i = s.stops.findIndex(o => o.key === k); if (i >= 0) return s.stops[i].id; const p = s.project(...P[k]); if (s.addStop(p.x, p.y, 300)) return null; s.stops[s.stops.length - 1].key = k; return s.stops[s.stops.length - 1].id; };
 const line = (s, keys, nb) => { const ids = keys.map(k => stop(s, k)).filter(v => v !== null); if (s.addLine(ids)) return null; const l = s.lines[s.lines.length - 1]; for (let i = 0; i < nb; i++) s.addBus(l); return l; };
 function play(name, setup, think, maxDays = 10) {
-  const s = new Sim(...DATA); setup(s);
+  const s = withB(new Sim(...DATA)); setup(s);
   while (s.state === 'play' && s.day <= maxDays) { s.update(2); if (think) think(s); }
   console.log(`${name.padEnd(34)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)} money ${(s.money / 1e4 | 0)}만 stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length} pax: ${s.history.map(r => r.pax + (r.grade || '-')).join(' ')}`);
 }

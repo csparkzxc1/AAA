@@ -148,6 +148,11 @@
   #miniBig .lg small { color: #b4b4bc; font-weight: 500; margin-left: 3px; }
   #miniBig p { margin: 0; font-size: 12px; color: #b4b4bc; text-align: center; }
   #miniBig button { padding: 10px 28px; border: 0; border-radius: 10px; background: #2b2b33; color: #fff; font-size: 15px; font-weight: 700; }
+  #inc { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); z-index: 30; }
+  #inc div { background: #2b2b33; border: 3px solid #ff9f1a; border-radius: 12px; padding: 18px; margin: 18px; text-align: center; max-width: 340px; }
+  #inc h1 { margin: 0 0 6px; font-size: 21px; } #inc p { margin: 4px 0 12px; font-size: 14px; line-height: 1.5; }
+  #inc button { display: block; width: 100%; margin: 0 0 8px; padding: 12px 8px; font-size: 14px; border-radius: 10px; border: 0; background: #45454f; color: #fff; }
+  #inc button.go { background: #f4d840; color: #15151c; font-weight: 700; } #inc small { color: #b4b4bc; }
   #over { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
   #over div { background: #2b2b33; border: 3px solid #f4d840; border-radius: 12px; padding: 20px; margin: 20px; text-align: center; max-width: 340px; }
   #over h1 { margin: 0 0 8px; font-size: 24px; }
@@ -193,6 +198,7 @@
     <button id="startB" type="submit" disabled>출근하기</button>
   </form>
 </div>
+<div id="inc"><div><h1 id="incT"></h1><p id="incP"></p><button id="incA"></button><button id="incB" class="go"></button><small id="incS"></small></div></div>
 <div id="over"><div><h1 id="overT"></h1><p id="overP"></p><button id="overNext" style="display:none;margin-bottom:8px"></button><button id="overKeep" style="display:none;margin-bottom:8px">계속 운영하기</button><br><button onclick="location.reload()">다시 하기</button></div></div>
 
 <script src="sim.js"></script>
@@ -208,12 +214,12 @@ const won = n => n >= 1e8 ? (n / 1e8).toFixed(2) + '억' : Math.round(n / 1e4).t
 
 // ---------------------------------------------------------------- cities: a small town first, Seoul after it is cleared
 const CITIES = {
-  gyeongju: { name: '경주', tag: '1단계 · 지방 소도시', base: 'cities/gyeongju/', start: [129.2105, 35.8420], goal: 1500, money: 3000000,
+  gyeongju: { name: '경주', tag: '1단계 · 지방 소도시', base: 'cities/gyeongju/', start: [129.2105, 35.8420], goal: 1700, money: 3000000,
               gov: '경주시', types: ['blue'], levers: false, gates: [], intro: '터미널·시장·관광지를 이어 보세요.' },
-  sejong:   { name: '세종', tag: '2단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 1700, money: 4000000,
+  sejong:   { name: '세종', tag: '2단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 2000, money: 4000000,
               gov: '세종시', types: ['blue', 'green'], levers: false, needs: 'gyeongju', tune: { BUS_SPEED: 160 }, gates: [],
               intro: '넓은 계획도시입니다. 도로가 뻥 뚫려 버스가 빠르고, 초록 지선버스가 열립니다.' },
-  dongtan:  { name: '동탄', tag: '3단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2100, money: 6000000,
+  dongtan:  { name: '동탄', tag: '3단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2500, money: 6000000,
               gov: '화성시', types: ['blue', 'green', 'red', 'tram'], levers: false, needs: 'sejong', tune: { BUS_SPEED: 175 },
               gates: [['기흥IC · 서울 강남 방면', 127.1025, 37.2225, 2], ['동탄원천로 · 수원 영통 방면', 127.0502, 37.2288, 0, 15], ['효행로 · 병점역 방면', 127.0415, 37.2128, 0, 19], ['동부대로 · 오산 방면', 127.0812, 37.1566, 0, 15], ['용구대로 · 용인 기흥 방면', 127.1180, 37.2287, 0, 20]],
               intro: '서울·수원으로 출퇴근하는 도시입니다. 빨강 광역버스가 열립니다. 지도 가장자리 ■ 관문과 동탄역·삼성을 이어 보세요.' },
@@ -221,15 +227,18 @@ const CITIES = {
               gov: '인천 서구', types: ['blue', 'green', 'red'], levers: false, needs: 'dongtan', tune: { BUS_SPEED: 175, GROW: [0.6, 0.1, 1.3] },
               gates: [['서울 강서 방면', 126.7440, 37.5680], ['김포 방면', 126.7000, 37.6290], ['청라·서구청 방면', 126.6700, 37.5610], ['검단산단·강화 방면', 126.6410, 37.6000], ['계양·부평 방면', 126.7300, 37.5610]],
               intro: '아직 입주 중인 도시입니다. 첫날 승객은 적지만 매일 10%씩 늘어납니다. 미리 깔아 두세요.' },
-  songdo:   { name: '송도', tag: '5단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2500, money: 5000000,
+  songdo:   { name: '송도', tag: '5단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2800, money: 5000000,
               gov: '인천 연수구', types: ['blue', 'green', 'red', 'tram'], levers: true, needs: 'geomdan', tune: { BUS_SPEED: 150, GROW: [0.7, 0, 0.7] },
               gates: [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120, 1]],
               intro: '바다를 메운 격자 도시입니다. 임금·예산·요금 조절이 열립니다.' },
-  junggu:   { name: '서울 중구', tag: '6단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 2700, money: 3000000,
-              gov: '서울시', types: ['blue', 'green', 'red', 'tram'], levers: true, gates: BusSim.C.GATES, needs: 'songdo', intro: '마지막 무대입니다. 좁은 도심에서 하루 2,700명에 도전하세요.' },
+  junggu:   { name: '서울 중구', tag: '6단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 3000, money: 3000000,
+              gov: '서울시', types: ['blue', 'green', 'red', 'tram'], levers: true, gates: BusSim.C.GATES, needs: 'songdo', intro: '마지막 무대입니다. 좁은 도심에서 하루 3,000명에 도전하세요.' },
 };
 const QS = new URLSearchParams(location.search), store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const cleared = store.get('cleared', []);
+const STARS = store.get('stars', {}), RECS = store.get('records', {});
+const starStr = a => [0, 1, 2].map(i => a && a[i] ? '★' : '☆').join('');
+const BONUS_PER_STAR = 300000, startBonus = () => Math.min(3000000, BONUS_PER_STAR * Object.entries(STARS).filter(e => e[0] !== CITY).reduce((s, e) => s + e[1].filter(Boolean).length, 0));
 const LOCK = QS.has('lock');   // every city is open by default; add ?lock to play the stages in order
 const open_ = k => !LOCK || !CITIES[k].needs || cleared.includes(CITIES[k].needs);
 let CITY = [QS.get('city'), store.get('city', null), 'gyeongju'].find(k => CITIES[k] && open_(k));
@@ -238,7 +247,7 @@ Object.assign(BusSim.C, { GOAL: CONF.goal, START_MONEY: CONF.money, GATES: CONF.
 document.title = CONF.name + ' 버스 타이쿤';
 $('bootSub').textContent = CONF.name + ' — ' + CONF.tag;
 for (const [k, c] of Object.entries(CITIES)) { const b = document.createElement('button'); b.type = 'button'; b.className = k === CITY ? 'on' : ''; b.disabled = !open_(k);
-  b.innerHTML = `${open_(k) ? '' : '🔒 '}${c.name}${cleared.includes(k) ? ' ✓' : ''}<small>${open_(k) ? c.tag : CITIES[c.needs].name + ' 클리어 후 열림'}</small>`;
+  b.innerHTML = `${open_(k) ? '' : '🔒 '}${c.name} <span style="color:#f4d840">${starStr(STARS[k])}</span><small>${open_(k) ? c.tag : CITIES[c.needs].name + ' 클리어 후 열림'}</small>`;
   b.onclick = () => { if (k === CITY) return; store.set('city', k); const n = $('nameIn').value.trim(); if (n) try { localStorage.setItem('bossName', n); } catch (e) {} location.search = '?city=' + k + (LOCK ? '&lock' : ''); };
   $('cityRow').appendChild(b); }
 
@@ -252,6 +261,7 @@ function bootReady() {
   let saved = ''; try { saved = localStorage.getItem('bossName') || ''; } catch (e) {}
   $('nameIn').value = saved; $('startB').disabled = !saved.trim();
   const sv = store.get(SAVE, null);
+  { const R = RECS[CITY]; if (R && R.day) $('bootMsg').textContent = `준비 완료 · ${CONF.name} 최단 ${R.day}일차 · 도전 ${Object.keys(R.ch || {}).length}/4 · ${starStr(STARS[CITY])}`; }
   if (sv && sv.sim) { const b = $('resumeB'); b.style.display = ''; b.textContent = `이어하기 · ${sv.sim.day}일차 · ₩${won(sv.sim.money)}`; $('startB').textContent = '새로 시작'; }
 }
 $('nameIn').oninput = () => { $('startB').disabled = !$('nameIn').value.trim(); };
@@ -263,7 +273,7 @@ function begin(resumed) {
   $('boot').style.opacity = 0; setTimeout(() => { $('boot').style.display = 'none'; }, 380);
   started = true; setMode(null);
   if (resumed) toast(`<b>${sir()}</b>, 다시 오셨군요.<br>${CONF.name} ${sim.day}일차 · 자금 ₩${won(sim.money)}에서 이어갑니다.<br>버스는 종점에서 다시 출발합니다.`, 5000);
-  else toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.C.START_MONEY)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.<br>${CONF.intro}`, 6000);
+  else toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.C.START_MONEY)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.<br>${CONF.intro}` + (startBonus() ? `<br><small>다른 도시에서 모은 ★ 덕분에 진출 지원금 +₩${won(startBonus())}</small>` : ''), 7000);
 }
 function saveGame() { if (started && sim && sim.state === 'play' && (sim.stops.length || sim.day > 1)) store.set(SAVE, { boss, at: Date.now(), sim: sim.save() }); }
 function dropSave() { try { localStorage.removeItem(SAVE); } catch (e) {} }
@@ -272,7 +282,8 @@ addEventListener('pagehide', saveGame);
 $('nameForm').onsubmit = e => { e.preventDefault();
   boss = $('nameIn').value.trim().slice(0, 8); if (!boss) return;
   dropSave();
-  if (!QS.has('seed')) { sim.seed = Math.floor(Math.random() * 1e9); sim.startDay(); }   // a different run of weather and festivals every game
+  if (!QS.has('seed')) { sim.seed = Math.floor(Math.random() * 1e9); sim.startDay(); }
+  sim.money += startBonus();   // a different run of weather and festivals every game
   begin(false);
 };
 $('resumeB').onclick = () => {
@@ -850,7 +861,7 @@ function draw() {
       if (DEBUG && d.t !== 'g') { const p = sim.project(d.lon, d.lat); x = p.x; y = p.y; }   // exercise the shared projection
       if (!vis(x, y, 40)) continue;
       const hub = d.t === 'h' || d.t === 'g', r = (hub ? 5 + Math.sqrt(d.t === 'g' ? 120 : d.w) * 0.6 : 2 + Math.sqrt(d.w) * 0.9) * Math.max(0.8, Math.min(px, 2.2));
-      ctx.fillStyle = d.t === 'r' ? 'rgba(255,150,40,.6)' : d.t === 'o' ? 'rgba(60,160,255,.6)' : d.t === 'g' ? '#ff3b30' : 'rgba(255,230,60,.95)';
+      ctx.fillStyle = d.t === 'r' ? 'rgba(255,150,40,.6)' : d.t === 'o' ? 'rgba(60,160,255,.6)' : d.t === 'g' ? '#ff3b30' : d.prof === 'sch' ? 'rgba(120,230,140,.95)' : d.prof === 'shop' ? 'rgba(255,140,200,.95)' : d.prof === 'plant' ? 'rgba(190,190,205,.95)' : 'rgba(255,230,60,.95)';
       ctx.beginPath();
       if (hub) ctx.rect(x - r, y - r / 2, 2 * r, r); else ctx.ellipse(x, y, r, r / 2, 0, 0, 7);
       ctx.fill();
@@ -908,6 +919,7 @@ function draw() {
       if (!vis(e.x, e.y, 80)) continue; const t = '🚌 시외 운행 중', f = 12 * px; ctx.font = `bold ${f}px sans-serif`; ctx.textAlign = 'center'; const w = ctx.measureText(t).width + 12 * px;
       ctx.fillStyle = 'rgba(21,21,28,.85)'; ctx.fillRect(e.x - w / 2, e.y - 22 * px, w, 18 * px); ctx.strokeStyle = b.line.color; ctx.lineWidth = 1.5 * px; ctx.strokeRect(e.x - w / 2, e.y - 22 * px, w, 18 * px);
       ctx.fillStyle = '#fff'; ctx.fillText(t, e.x, e.y - 9 * px); } }
+  for (const b of sim.buses) { if (b.rest && !b.tun && vis(b.x, b.y, 40)) { ctx.font = `${12 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('💤', b.x, b.y - 16 * px); } }
   for (const b of sim.buses) {
     if (b.tun || (b.out && b.out.ph === 0) || !vis(b.x, b.y, 40)) continue;
     const lo = b.out ? null : laneOff(b), bx0 = b.x, by0 = b.y; if (lo) { b.x += lo[0]; b.y += lo[1]; }
@@ -1162,12 +1174,16 @@ function hud() {
   const C = sim.C, h = sim.hour;
   $('money').textContent = '₩' + won(sim.money);
   $('money').style.color = sim.money < Math.max(sim.dailyRun(), sim.runCost()) ? '#ff6b5e' : '#fff';
-  $('pax').textContent = sim.today.toLocaleString() + ' / ' + C.GOAL.toLocaleString();
+  $('pax').textContent = sim.today.toLocaleString() + ' / ' + C.GOAL.toLocaleString() + ' ' + starStr(sim.stars);
   $('dayn').textContent = sim.day + '일차 ' + sim.C.WEATHER[sim.weather][1] + (sim.fest ? '🎪' : '');
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
     if (ev.type === 'req') toast(`📋 <b>주민 요청</b><br>🏠 주거지 ↔ 🚩 ${esc(ev.q.to.name)} 버스 연결<br>보상 ₩${won(ev.q.reward)} · ${ev.q.due}일차까지<br><small>아래 주황색 칩을 누르면 위치를 보여 줍니다</small>`, 5000);
     if (ev.type === 'reqDone') toast(`✅ <b>주민 요청 해결!</b><br>${esc(ev.q.to.name)} 연결 · 보상 <b style="color:#7ec454">+₩${won(ev.q.reward)}</b>`, 4500);
+    if (ev.type === 'star') { STARS[CITY] = [0, 1, 2].map(i => (STARS[CITY] && STARS[CITY][i]) || sim.stars[i] ? 1 : 0); store.set('stars', STARS);
+      toast(`⭐ <b>별 획득! ${starStr(sim.stars)}</b><br>${['하루 승객 ' + C.GOAL.toLocaleString() + '명 달성', '회사 가치 ₩' + won(sim.worthGoal) + ' 달성', '서비스 평가 A등급 ' + C.STARS.STREAK + '일 연속'][ev.n]}<br><small>별은 다음 도시의 진출 지원금이 됩니다 (★ 하나에 ₩${won(BONUS_PER_STAR)})</small>`, 5500); }
+    if (ev.type === 'rescue') toast(`🏦 <b>긴급 대출</b><br>자금이 바닥나 은행이 ₩${won(C.LOAN)}을 빌려주었습니다.<br>하루 이자 ${C.LOAN_RATE * 100}% · 한 번 더 바닥나면 파산입니다.<br><small>회사 정보 › 자금에서 갚을 수 있습니다</small>`, 7000);
+    if (ev.type === 'incident') showIncident(ev.inc);
     if (ev.type === 'reqFail') toast(`⌛ 주민 요청 기한 만료<br>${esc(ev.q.to.name)} 연결이 이루어지지 않았습니다`, 4000);
     if (ev.type === 'mile') toast(`🏅 <b>하루 승객 ${ev.n.toLocaleString()}명 돌파!</b><br>시 장려금 <b style="color:#7ec454">+₩${won(ev.bonus)}</b> · 다음 목표 ${ev.next.toLocaleString()}명`, 4500);
     if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost; saveGame();
@@ -1182,6 +1198,10 @@ function hud() {
       if (ev.type === 'win') {
         { const k = $('overKeep'); k.style.display = ''; k.onclick = () => { sim.keepPlaying(); $('over').style.display = 'none'; saveGame(); toast('목표를 달성했습니다. 이제 회사 가치를 키워 보세요 — <b>회사 정보 › 자금</b>', 4500); }; }
         if (!cleared.includes(CITY)) { cleared.push(CITY); store.set('cleared', cleared); }
+        { const R = RECS[CITY] || (RECS[CITY] = { ch: {} }), ch = { '대출 없이 클리어': !sim.loanUsed, '버스 10대 이하로 클리어': sim.maxBuses <= 10, '3일 안에 클리어': sim.day <= 3, '노선 3개 이하로 클리어': sim.lines.length <= 3 };
+          const newBest = !R.day || sim.day < R.day; if (newBest) R.day = sim.day; R.pax = Math.max(R.pax || 0, sim.best, sim.today);
+          const got = Object.keys(ch).filter(k => ch[k]), fresh = got.filter(k => !R.ch[k]); for (const k of got) R.ch[k] = 1; store.set('records', RECS);
+          $('overP').textContent += `\n\n⭐ ${starStr(sim.stars)}  ·  최단 기록 ${R.day}일차${newBest ? ' (신기록!)' : ''}` + (got.length ? '\n🏅 ' + got.map(k => k + (fresh.includes(k) ? ' (새 도전 달성)' : '')).join('\n🏅 ') : '') + '\n\n계속 운영하면 남은 ★(회사 가치, A등급 연속)에 도전할 수 있습니다.'; }
         const nx = Object.keys(CITIES).find(k => CITIES[k].needs === CITY);
         if (nx) { $('overP').textContent += `\n\n다음 도시 '${CITIES[nx].name}'이(가) 열렸습니다.`; const b = $('overNext'); b.style.display = ''; b.textContent = CITIES[nx].name + '(으)로 진출';
           b.onclick = () => { store.set('city', nx); location.search = '?city=' + nx; }; }
@@ -1222,8 +1242,12 @@ function panelInfo() {
     const mark = d => d.stop ? '<span style="color:#7ec454">정류장 있음</span>' : '<span class="neg">정류장 없음</span>';
     h = `<b style="color:#ff9f1a">📋 주민 요청 ${q.id}호</b> · 보상 <b>₩${won(q.reward)}</b> · ${left <= 0 ? '오늘까지' : left + '일 남음'}<br>🏠 주거지(${mark(q.from)}) ↔ 🚩 ${q.to.name}(${mark(q.to)}) · ${(q.dist / 1000).toFixed(1)}km<br><small>두 곳에서 300m 안에 정류장을 두고, 버스가 다니는 노선으로 이으면 됩니다. 환승도 됩니다.</small>`;
   } else if (sel.type === 'line') { const l = sel.line;
-    h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · ${l.type === 'tram' ? '전차' : '버스'} ${l.buses}대 · ${l.loop ? (l.both ? '양방향 순환 한 바퀴' : '순환 한 바퀴') : '편도'} ${(l.path.len / 1000).toFixed(1)}km<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
+    h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · ${l.type === 'tram' ? '전차' : '버스'} ${l.buses}대 · ${l.loop ? (l.both ? '양방향 순환 한 바퀴' : '순환 한 바퀴') : '편도'} ${(l.path.len / 1000).toFixed(1)}km${l.plan === 'peak' ? ' · 출퇴근 집중' : ''}${l.ev ? ' · ⚡' : ''}${(l.slowF || 1) < 1 ? ' · 🚧공사 서행' : ''}<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
       (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '');
+  } else if (sel.type === 'ops') { const l = sel.line, bs = sim.buses.filter(b => b.line === l), rest = bs.filter(b => b.rest).length, age = bs.length ? Math.max(...bs.map(b => sim.age(b))) : 0;
+    h = `<b style="color:${l.color}">● ${l.no}번 운영 설정</b> · ${l.plan === 'peak' ? '출퇴근 집중 배차' : '종일 운행'}${l.ev ? ' · ⚡전기' : ''}` +
+      `<br><small>출퇴근 집중: 06~10시·17~21시 외에는 버스 절반이 쉬고, 쉬는 버스는 비용의 ${Math.round(sim.restF() * 100)}%만 듭니다${rest ? ` (지금 ${rest}대 휴식)` : ''}.` +
+      `<br>가장 오래된 차량 ${age}일 · 고장 확률 ${bs.length ? Math.round(Math.max(...bs.map(b => sim.breakOf(b))) * 100) : 0}%/일 (${C.AGE.FREE}일 넘으면 늘어남)` + (sim.T(l).track ? '' : ` · 전기 전환 시 연료비 −${Math.round((1 - C.EV.FUEL) * 100)}%`) + '</small>';
   } else if (sel.type === 'lots') { const s = sel.stop, L = sim.lotsOf(s), own = L.filter(d => d.own), heat = sim.lotHeat({ stop: s });
     h = `<b>🏢 주변 업무용 빌딩</b> ${L.length}곳 · 보유 ${own.length}곳` + (own.length ? ` · 임대료 하루 <b class="pos">₩${won(own.reduce((a, d) => a + sim.lotRent(d), 0))}</b>` : '') +
       `<br>이 정류장 어제 이용 ${(s.useY || 0).toLocaleString()}명 · 시세 <b>${Math.round(heat * 100)}%</b> <small>(이용객이 ${C.LOT.PAX}명에 가까울수록 최대 ${Math.round((1 + C.LOT.HEAT) * 100)}%까지 천천히 오릅니다)</small>` +
@@ -1231,12 +1255,12 @@ function panelInfo() {
   } else if (sel.type === 'bld') { const d = sel.b, v = sim.lotValue(d), [ic, title] = bldTitle(d), K = KIND[d.k] || KIND.x, z = d.zone && zones().get(d.zone), br = d.k === 'a' ? brandOf(d.zone || d.name) : '';
     h = `<b>${ic} ${title}</b>` + (d.own ? ' · <b class="pos">보유 중</b>' : '') + `<br>${K[1]} · ${d.floors}층 · 연면적 ${Math.round(d.w0 * 1000).toLocaleString()}㎡` + (br ? ` · 브랜드 ${br}` : '');
     if (z && z.list.length > 1) h += `<br><small>${d.k === 'a' ? '단지' : '구역'} ${z.name}: ${z.list.length}개 동 · 최고 ${z.top}층 · 연면적 ${Math.round(z.w * 1000).toLocaleString()}㎡` + (d.k === 'a' ? ` · 약 ${Math.round(z.w * 1000 / 115 / 10) * 10}세대(추정)` : '') + '</small>';
-    if (d.buy) h += `<br>시세 <b>₩${won(v)}</b> · 임대료 하루 <b class="pos">₩${won(sim.lotRent(d))}</b>` + (d.own ? ` · 산 값 ₩${won(d.own.paid)}` : '') +
+    if (d.buy) h += `<br>시세 <b>₩${won(v)}</b> · 임대료 하루 <b class="pos">₩${won(sim.lotRent(d))}</b>` + (d.own ? ` · 들인 돈 ₩${won(d.own.paid)}` + (d.own.lv ? ` · 증축 ${d.own.lv}단계` : '') : '') +
       (d.stop ? `<br><small>가까운 내 정류장 어제 이용 ${(d.stop.useY || 0).toLocaleString()}명 · 시세 ${Math.round(sim.lotHeat(d) * 100)}% (이용객이 늘면 천천히 오릅니다). 팔 때는 시세의 ${C.LOT.SELL * 100}%를 받습니다.</small>`
               : '<br><small>내 정류장 300m 안의 빌딩만 살 수 있습니다. 근처에 정류장을 먼저 지으세요.</small>');
     else h += `<br><small>${d.k === 'a' || d.k === 'h' ? '주거용이라 회사가 살 수 없습니다. 주민은 가까운 정류장의 승객이 됩니다.' : '회사가 살 수 없는 건물입니다.'}</small>`;
   } else if (sel.type === 'stop') { const s = sel.stop;
-    h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.join(', ') : ''}<br>대기 ${s.waiting}명 · ` +
+    h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.slice(0, 4).join(', ') : ''}${s.subway ? ' · <b style="color:#7ec454">🚇 ' + esc(s.subway) + ' 환승</b>' : ''}<br>대기 ${s.waiting}명 · ` +
       (s.lines.length ? s.lines.map(l => `<span style="color:${l.color}">●</span>${l.no}번`).join(' ') + (s.lines.length > 1 ? ' · <b class="pos">환승 정류장</b>' : '') : '<span class="neg">노선 없음 — 승객이 타지 못합니다</span>') +
       (s.G ? (s.lines.some(l => l.type === 'red') ? '<br>광역 관문: 시외 통근객이 빨강 버스를 탑니다' : '<br><span class="neg">광역 관문: 빨강(광역) 노선을 이어야 시외 승객이 탑니다</span>') : '');
   } else if (sel.type === 'pick') { const T = C.TYPES[draftType];
@@ -1269,7 +1293,13 @@ function select(x) {
       const e = sim.setRun(l, nextRun); toast(e || { open: '왕복 운행으로 바꿨습니다', loop: '순환 운행: 한 방향으로 돕니다', both: '양방향 순환: 버스가 번갈아 반대로 돕니다' }[nextRun]); select({ type: 'line', line: l }); });
     if (CONF.types.length > 1) { const ks = CONF.types, nt = ks[(ks.indexOf(l.type) + 1) % ks.length], c = sim.typeCost(l, nt);
       twiceN(`→ ${C.TYPES[nt].name}<br><small>${c > 0 ? '₩' + won(c) : c < 0 ? '+₩' + won(-c) : '무료'}</small>`, () => { const e = sim.setLineType(l, nt); toast(e || `${C.TYPES[nt].name}버스 노선으로 바꿨습니다`); select({ type: 'line', line: l }); }); }
+    btn('운영<br>설정', '', () => select({ type: 'ops', line: l }));
     twice('노선<br>삭제', () => { sim.removeLine(l); select(null); toast('노선을 삭제했습니다'); });
+  } else if (sel.type === 'ops') { const l = sel.line, old = sim.buses.filter(b => b.line === l && sim.age(b) > 0).length, re = () => select({ type: 'ops', line: l });
+    btn(l.plan === 'peak' ? '출퇴근 집중<br><small>→ 종일 운행</small>' : '종일 운행<br><small>→ 출퇴근 집중</small>', l.plan === 'peak' ? 'go' : '', () => { sim.setPlan(l, l.plan === 'peak' ? 'all' : 'peak'); toast(l.plan === 'peak' ? '출퇴근 집중: 낮과 밤에는 버스 절반이 쉽니다' : '종일 운행으로 바꿨습니다'); re(); });
+    if (!sim.T(l).track) { if (l.ev) btn('⚡ 전기버스', 'go', () => toast('이미 전기버스 노선입니다')); else twiceN(`전기 전환<br><small>₩${won(C.EV.COST * Math.max(1, l.buses))}</small>`, () => { const e = sim.setEV(l); toast(e || '전기버스로 바꿨습니다. 연료비가 줄어듭니다'); re(); }); }
+    if (old) btn(`정비(오버홀)<br><small>₩${won(C.AGE.OVERHAUL * old)}</small>`, '', () => { const e = sim.overhaul(l); toast(e || '차량을 새것처럼 정비했습니다'); re(); });
+    btn('‹ 노선', '', () => select({ type: 'line', line: l }));
   } else if (sel.type === 'pick') {
     for (const [k, T] of Object.entries(C.TYPES).filter(e => CONF.types.includes(e[0]))) { const b = btn(`${T.name}<br><small>₩${won(T.cost)}</small>`, 'ty' + (k === draftType ? ' on' : ''), () => {
         if (T.maxStops && new Set(draft).size > T.maxStops) return toast(`${T.name}버스는 정류장 ${T.maxStops}개까지만 섭니다`);
@@ -1284,6 +1314,7 @@ function select(x) {
     btn('‹ 정류장', '', () => select({ type: 'stop', stop: s }));
   } else if (sel.type === 'bld') { const d = sel.b, v = sim.lotValue(d);
     if (d.own) twiceN(`매각<br><small>+₩${won(Math.round(v * C.LOT.SELL / 1e4) * 1e4)}</small>`, () => { const e = sim.sellLot(d); if (!e) lotEffect(d, true); toast(e || '빌딩을 팔았습니다'); saveGame(); select({ type: 'bld', b: d }); }).classList.add('go');
+    if (d.own && (d.own.lv || 0) < C.DEV.MAX) btn(`증축 ${(d.own.lv || 0) + 1}단계<br><small>₩${won(sim.devCost(d))}</small>`, '', () => { const e = sim.devLot(d); if (!e) lotEffect(d, false); toast(e || `증축 완료: 임대료가 오르고 이 정류장의 출근 승객이 늘어납니다`); saveGame(); select({ type: 'bld', b: d }); });
     else if (d.buy && d.stop) btn(`이 빌딩 매입<br><small>₩${won(v)}</small>`, 'go', () => { const e = sim.buyLot(d); if (!e) lotEffect(d, false); toast(e || `업무용 빌딩을 샀습니다 · 임대료 하루 ₩${won(sim.lotRent(d))}`); saveGame(); select({ type: 'bld', b: d }); });
     if (d.buy && d.stop) btn('주변 빌딩 목록', '', () => select({ type: 'lots', stop: d.stop, page: 0, show: true }));
     btn('닫기', '', () => select(null));
@@ -1298,6 +1329,12 @@ function select(x) {
 
 // ---------------------------------------------------------------- company information screen (game is paused while open)
 let infoTab = null;
+function showIncident(I) {
+  $('incT').textContent = I.title; $('incP').textContent = I.text; $('incA').textContent = I.opts[0]; $('incB').textContent = I.opts[1];
+  $('incS').textContent = '고르는 동안 게임은 멈춥니다'; $('inc').style.display = 'flex'; window.INC = true;
+  const done = i => { const e = sim.answer(i); if (e) { $('incS').textContent = e; return; } $('inc').style.display = 'none'; window.INC = false; saveGame(); };
+  $('incA').onclick = () => done(0); $('incB').onclick = () => done(1);
+}
 const W_ = n => '₩' + won(n);
 function infoHTML(tab) {
   const C = sim.C, L = sim.led, nb = sim.buses.length, dayF = (sim.t % C.DAY_SEC) / C.DAY_SEC;
@@ -1326,8 +1363,13 @@ function infoHTML(tab) {
 
   if (tab === 'line') {
     const tot = sim.today, mxP = Math.max(1, ...sim.lines.map(l => l.pax)), mxN = Math.max(1, ...sim.lines.map(l => Math.abs(l.income - l.cost)));
+    const goalRow = (i, label, f, val) => `<div class="hb"><span class="hl" style="color:${sim.stars[i] ? '#f4d840' : '#fff'}">${sim.stars[i] ? '★' : '☆'} ${label}</span><span class="ht"><i style="width:${Math.min(100, f * 100)}%;background:${sim.stars[i] ? '#f4d840' : '#338ced'}"></i></span><span class="hv">${val}</span></div>`;
+    const goals = `<h2>이 도시의 목표 <span class="dim">· ★ 하나마다 다음 도시 지원금 +₩${won(BONUS_PER_STAR)}</span></h2><div class="card">
+      ${goalRow(0, '하루 승객', Math.max(sim.best, tot) / C.GOAL, C.GOAL.toLocaleString() + '명')}${goalRow(1, '회사 가치', sim.worth / sim.worthGoal, W_(sim.worthGoal))}${goalRow(2, 'A등급 연속', sim.streakA / C.STARS.STREAK, sim.streakA + '/' + C.STARS.STREAK + '일')}
+      <div class="dim" style="margin-top:4px">회사 가치 = 자금 + 보유 빌딩 + 차량 − 대출. 지금 ${W_(sim.worth)}</div></div>`;
     let h = `<div class="card hero">${ring(tot / C.GOAL, '#f4d840', Math.round(tot / C.GOAL * 100) + '%', '목표 달성')}<div><div class="dim">오늘 승객</div><div class="big">${tot.toLocaleString()}<small> / ${C.GOAL.toLocaleString()}명</small></div>
       ${tiles([['노선', sim.lines.length], ['버스', nb], ['오늘 환승', sim.xfers.toLocaleString()]])}</div></div>`;
+    h += goals;
     if (!sim.lines.length) return h + '<div class="card dim">아직 노선이 없습니다. 정류장을 놓고 노선을 이어 보세요.</div>';
     h += `<h2>노선별 오늘 승객</h2><div class="card">${sim.lines.map(l => bar(`${dot(l.color)}${l.no}번`, l.pax, mxP, l.color, l.pax.toLocaleString(), `${l.no}번 · 승객 ${l.pax}명 · 버스 ${l.buses}대`)).join('')}</div>
       <h2>노선별 오늘 손익 <span class="dim">· 왼쪽 적자, 오른쪽 흑자</span></h2><div class="card">${sim.lines.map(l => { const n = l.income - l.cost, w = Math.abs(n) / mxN * 50;
@@ -1350,6 +1392,7 @@ function infoHTML(tab) {
   }
 
   if (tab === 'staff') {
+    const skAvg = nb ? sim.buses.reduce((a, b) => a + sim.skill(b), 0) / nb : 0, trainN = sim.buses.filter(b => sim.skill(b) < C.SKILL.MAX).length;
     const by = sim.lines.map(l => [l, sim.buses.filter(b => b.line === l)]).filter(x => x[1].length), mx = Math.max(1, ...sim.buses.map(b => b.driver.today));
     const labor = sim.strike ? ['✕ 파업 중', 'neg'] : sim.wage <= C.STRIKE_WAGE ? ['! 내일부터 파업', 'neg'] : sim.wage < C.WAGE ? ['△ 불만', ''] : sim.wage > C.WAGE ? ['✓ 좋음', 'pos'] : ['– 보통', ''];
     return `<div class="card hero"><div class="pics people">${nb ? by.map(([l, bs]) => person(l.color).repeat(bs.length)).join('') : '<span class="dim">기사 없음</span>'}</div>
@@ -1359,13 +1402,19 @@ function infoHTML(tab) {
         ${scale(C.WAGE_MIN, C.WAGE_MAX, sim.wage, { zones: [[C.WAGE_MIN, C.STRIKE_WAGE + 5000, BAD, '이 구간은 매일 오전 파업', '파업'], [C.STRIKE_WAGE + 5000, C.WAGE_MAX, '#4a4a55', '']], ticks: [[C.WAGE]], labels: [[C.WAGE_MIN, '10만'], [C.WAGE, '기준 14만'], [C.WAGE_MAX, '20만']] })}
         <div class="fx"><div><small>운행 속도</small><b class="${sim.speedF > 1 ? 'pos' : sim.speedF < 1 ? 'neg' : ''}">${pct(sim.speedF)}</b>${scale(0.8, 1.12, sim.speedF, { ticks: [[1]], labels: [] })}</div>
           <div><small>노사 관계</small><b class="${labor[1]}">${labor[0]}</b><span class="dim">${sim.wage <= C.STRIKE_WAGE ? `오전 ${C.STRIKE_UNTIL_H}시까지 운행 중단` : '11만 이하면 파업'}</span></div></div></div>
+      <h2>숙련도 <span class="dim">· 근속 하루마다 +1, 1당 운행 속도 +1%</span></h2><div class="card">
+        ${tiles([['평균 숙련', skAvg.toFixed(1) + ' / ' + C.SKILL.MAX], ['속도 효과', '+' + Math.round(skAvg * C.SKILL.F * 100) + '%'], ['교육 대상', trainN + '명']])}
+        ${trainN ? `<div class="step"><b>전체 교육 (숙련 +${C.SKILL.GAIN}) · ${W_(trainN * C.SKILL.TRAIN)}</b><button data-act="train" data-d="1">실시</button></div>` : '<div class="dim" style="margin-top:6px">모든 기사가 최고 숙련입니다.</div>'}</div>
+      <h2>차고지 <span class="dim">· 한 번 지으면 계속</span></h2><div class="card">${sim.depot ? '<b class="pos">✓ 차고지 운영 중</b><div class="dim">고장 확률 절반 · 쉬는 버스 비용 ' + Math.round(C.DEPOT.REST * 100) + '%</div>'
+        : `<div class="step"><b>차고지 건설 · ${W_(C.DEPOT.COST)}</b><button data-act="depot" data-d="1">건설</button></div><div class="dim">고장 확률이 절반이 되고, 출퇴근 집중 배차로 쉬는 버스의 비용이 ${Math.round(C.REST_COST * 100)}% → ${Math.round(C.DEPOT.REST * 100)}%로 내려갑니다.</div>`}
+        <div class="dim" style="margin-top:6px">버스는 ${C.AGE.FREE}일이 지나면 고장이 늘어납니다. 노선 패널 › 운영 설정에서 정비(오버홀)하세요. 가장 오래된 버스: ${nb ? Math.max(...sim.buses.map(b => sim.age(b))) : 0}일</div></div>
       ${nb ? `<h2>기사별 오늘 수송 인원</h2><div class="card">${sim.buses.slice().sort((a, b) => b.driver.today - a.driver.today).map(b =>
-        bar(`${dot(b.line.color)}${b.driver.name}`, b.driver.today, mx, b.line.color, b.driver.today, `${b.driver.name} #${b.no} · ${b.line.no}번 · 근속 ${sim.day - b.driver.hired + 1}일 · 누적 ${b.driver.pax.toLocaleString()}명`)).join('')}
+        bar(`${dot(b.line.color)}${b.driver.name}`, b.driver.today, mx, b.line.color, b.driver.today, `${b.driver.name} #${b.no} · ${b.line.no}번 · 근속 ${sim.day - b.driver.hired + 1}일 · 숙련 ${sim.skill(b)} · 차량 ${sim.age(b)}일 · 누적 ${b.driver.pax.toLocaleString()}명`)).join('')}
         <div class="dim" style="margin-top:6px">막대를 탭하면 근속·누적이 나옵니다. 버스를 팔면 그 기사는 퇴사합니다.</div></div>` : ''}`;
   }
 
   if (tab === 'money') {
-    const inc = L.fare + L.subsidy + L.refund + (L.rent || 0), cost = { wage: L.wage, fuel: L.fuel, maint: L.maint, promo: L.promo, invest: L.bus + L.stop + (L.land || 0), fine: L.fine };
+    const inc = L.fare + L.subsidy + L.refund + (L.rent || 0), cost = { wage: L.wage, fuel: L.fuel, maint: L.maint, promo: L.promo, invest: L.bus + L.stop + (L.land || 0), fine: L.fine + (L.interest || 0) };
     const lots = sim.lots, lotV = lots.reduce((a, d) => a + sim.lotValue(d), 0), lotP = lots.reduce((a, d) => a + d.own.paid, 0);
     const out = Object.values(cost).reduce((a, b) => a + b, 0), mx = Math.max(1, inc, out);
     const H = sim.history.slice(-7), my = Math.max(1, ...H.map(r => Math.max(r.income, r.cost))), bw = 330 / 7;
@@ -1382,6 +1431,8 @@ function infoHTML(tab) {
         <div class="hb"><span class="hl">지출</span><span class="ht stack">${Object.entries(cost).filter(e => e[1] > 0).map(([k, v]) => `<i style="width:${v / mx * 100}%;background:${CAT[k][1]}" ${tip(`${CAT[k][0]} ₩${won(v)}`)}></i>`).join('')}</span><span class="hv">${won(out)}</span></div>
         <div class="legend grid">${Object.entries(cost).filter(e => e[1] > 0).map(([k, v]) => `<span>${dot(CAT[k][1])}${CAT[k][0]} <b>${won(v)}</b></span>`).join('')}</div>
         ${tiles([['요금 수입', W_(L.fare)], ['시 지원금', W_(L.subsidy)], ['임대 수입', W_(L.rent || 0)], ['매각 대금', W_(L.refund)]])}</div>
+      <h2>은행 <span class="dim">· 한 판에 한 번</span></h2><div class="card">${sim.loan ? `<div class="step"><b>대출 잔액 ${W_(sim.loan)} · 하루 이자 ${W_(sim.loan * C.LOAN_RATE)}</b><button data-act="repay" data-d="1">전액 상환</button></div>`
+        : sim.loanUsed ? '<span class="dim">대출을 이미 사용했습니다. 다음에 자금이 바닥나면 파산입니다.</span>' : `<div class="step"><b>대출 ${W_(C.LOAN)} · 하루 이자 ${C.LOAN_RATE * 100}%</b><button data-act="loan" data-d="1">받기</button></div><div class="dim">받지 않아도 자금이 바닥나면 자동으로 한 번 실행됩니다.</div>`}</div>
       <h2>부동산 <span class="dim">· 정류장을 탭해 주변 업무용 빌딩을 사고팝니다</span></h2><div class="card">
         ${tiles([['보유', lots.length + '곳'], ['시세 합계', W_(lotV)], ['평가 손익', delta(lotV - lotP)], ['하루 임대료', W_(sim.rentAll())]])}
         <div class="row" style="margin-top:8px"><div class="dim">회사 가치 (자금 + 부동산 + 차량)</div><b>${W_(sim.worth)}</b></div>
@@ -1434,7 +1485,9 @@ $('infoB').addEventListener('scroll', () => showTip(null));
 $('infoB').addEventListener('pointermove', e => { if (e.pointerType === 'mouse') showTip(e.target.closest('[data-tip]'), e.clientX, e.clientY); });
 $('infoB').onclick = e => { const a = e.target.dataset.act, d = +e.target.dataset.d;
   showTip(a ? null : e.target.closest('[data-tip]'), e.clientX, e.clientY);
-  if (a) { if (a === 'wage') sim.setWage(sim.wage + d); else if (a === 'maint') sim.setMaint(sim.maint + d); else if (a === 'promo') sim.setPromo(sim.promo + d);
+  if (a) { const act = { loan: () => sim.takeLoan(), repay: () => sim.repayLoan(), depot: () => sim.buyDepot(), train: () => sim.trainAll() }[a];
+    if (act) { const er = act(); if (er) toast(er); else saveGame(); }
+    else if (a === 'wage') sim.setWage(sim.wage + d); else if (a === 'maint') sim.setMaint(sim.maint + d); else if (a === 'promo') sim.setPromo(sim.promo + d);
     else sim.requestFare((sim.fareReq === null ? sim.fare : sim.fareReq) + d);
     const y = $('infoB').scrollTop; $('infoB').innerHTML = infoHTML(infoTab); $('infoB').scrollTop = y; return; }
   const i = e.target.dataset.line; if (i === undefined) return;
@@ -1552,7 +1605,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clie
 // ---------------------------------------------------------------- main loop
 function frame(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t;
-  const run = !window.PAUSED && !infoTab && started;
+  const run = !window.PAUSED && !window.INC && !infoTab && started;
   if (run) sim.update(dt * speed);
   if (sim) { carsUpdate(dt, run ? dt * speed : 0); pedsUpdate(dt, run ? dt * speed : 0); }
   if (t - MINI.t > 250) { MINI.t = t; drawMini(); }
