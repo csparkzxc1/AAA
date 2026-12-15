@@ -4,7 +4,7 @@ const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/songdo/da
 C.GATES = [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120, 1]];
 C.GROW = (process.env.GROW || '0.7,0,0.7').split(',').map(Number);   // Songdo's estimated floor area is very large: scale demand down
 const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
-const withB = s => { if (BLD) s.setBuildings(BLD); return s; };
+const withB = s => { if (BLD) s.setBuildings(BLD); if (process.env.DIFF) s.setDiff(process.env.DIFF, true); return s; };   // DIFF=easy|hard
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { univStn: [126.6390, 37.3860], park: [126.6400, 37.3920], parkStn: [126.6345, 37.3930], ibd: [126.6300, 37.3995], techno: [126.6560, 37.3820], campus: [126.6615, 37.3880],
   jisik: [126.6500, 37.3780], convensia: [126.6440, 37.3890], triple: [126.6590, 37.3810], yonsei: [126.6690, 37.3820], inu: [126.6325, 37.3750], bio: [126.6650, 37.3755], moon: [126.6280, 37.4070],

@@ -3,7 +3,7 @@ const fs = require('fs'), { Sim, C } = require('../game/sim.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/dongtan/data/' + f));
 C.GATES = [['기흥IC · 서울 강남 방면', 127.1025, 37.2225, 2], ['동탄원천로 · 수원 영통 방면', 127.0502, 37.2288, 0, 15], ['효행로 · 병점역 방면', 127.0415, 37.2128, 0, 19], ['동부대로 · 오산 방면', 127.0812, 37.1566, 0, 15], ['용구대로 · 용인 기흥 방면', 127.1180, 37.2287, 0, 20]];
 const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
-const withB = s => { if (BLD) s.setBuildings(BLD); return s; };
+const withB = s => { if (BLD) s.setBuildings(BLD); if (process.env.DIFF) s.setDiff(process.env.DIFF, true); return s; };   // DIFF=easy|hard
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { stn: [127.0957, 37.2003], samsung: [127.0620, 37.2200], samsungS: [127.0650, 37.2120], meta: [127.0720, 37.2010], hallym: [127.0760, 37.2165], techno: [127.1030, 37.2120],
   north: [127.0990, 37.2070], lake: [127.1080, 37.1690], central: [127.0640, 37.2030], cheonggye: [127.1180, 37.2000], neung: [127.0580, 37.1950], bansong: [127.0700, 37.2080],

@@ -132,6 +132,8 @@
   #cityRow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #cityRow button { flex: 1; min-width: 0; padding: 8px 4px; border: 3px solid #4a4a55; border-radius: 10px; background: #2b2b33; color: #fff; font-size: 15px; font-weight: 800; line-height: 1.3; }
   #cityRow button small { display: block; font-size: 10px; font-weight: 500; color: #b4b4bc; }
+  #diffRow { display: flex; gap: 8px; } #diffRow button { flex: 1; padding: 7px 4px; border: 3px solid #4a4a55; border-radius: 10px; background: #2b2b33; color: #fff; font-size: 14px; font-weight: 800; }
+  #diffRow button.on { border-color: #f4d840; } #diffMsg { font-size: 11px; color: #b4b4bc; text-align: center; margin-top: -4px; }
   #cityRow button.on { border-color: #f4d840; } #cityRow button:disabled { opacity: .45; }
   .lock { background: #15151c; border-radius: 8px; padding: 10px; text-align: center; margin: 6px 0 2px; }
   #startB { height: 56px; border: 0; border-radius: 10px; background: #f4d840; color: #15151c; font-size: 18px; font-weight: 800; }
@@ -194,6 +196,7 @@
     <label for="nameIn">사장님 성함을 알려 주세요</label>
     <div id="nameRow"><input id="nameIn" maxlength="8" placeholder="예: 김버스" enterkeyhint="go"><b>사장님</b></div>
     <div id="cityRow"></div>
+    <div id="diffRow"></div><div id="diffMsg"></div>
     <button id="resumeB" type="button" style="display:none"></button>
     <button id="startB" type="submit" disabled>출근하기</button>
   </form>
@@ -237,8 +240,10 @@ const CITIES = {
 const QS = new URLSearchParams(location.search), store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 const cleared = store.get('cleared', []);
 const STARS = store.get('stars', {}), RECS = store.get('records', {});
+let DIFF = store.get('diff', 'normal'); if (!BusSim.C.DIFF[DIFF]) DIFF = 'normal';
+const SKEY = (k = CITY) => k + (DIFF === 'normal' ? '' : '@' + DIFF), DCOL = { easy: '#8fd694', normal: '#f4d840', hard: '#ff7a3c' };   // stars and records are kept per difficulty
 const starStr = a => [0, 1, 2].map(i => a && a[i] ? '★' : '☆').join('');
-const BONUS_PER_STAR = 300000, startBonus = () => Math.min(3000000, BONUS_PER_STAR * Object.entries(STARS).filter(e => e[0] !== CITY).reduce((s, e) => s + e[1].filter(Boolean).length, 0));
+const BONUS_PER_STAR = 300000, startBonus = () => Math.min(3000000, BONUS_PER_STAR * Object.keys(CITIES).filter(k => k !== CITY).reduce((s, k) => s + [0, 1, 2].filter(i => ['', '@easy', '@hard'].some(x => STARS[k + x] && STARS[k + x][i])).length, 0));
 const LOCK = QS.has('lock');   // every city is open by default; add ?lock to play the stages in order
 const open_ = k => !LOCK || !CITIES[k].needs || cleared.includes(CITIES[k].needs);
 let CITY = [QS.get('city'), store.get('city', null), 'gyeongju'].find(k => CITIES[k] && open_(k));
@@ -247,9 +252,18 @@ Object.assign(BusSim.C, { GOAL: CONF.goal, START_MONEY: CONF.money, GATES: CONF.
 document.title = CONF.name + ' 버스 타이쿤';
 $('bootSub').textContent = CONF.name + ' — ' + CONF.tag;
 for (const [k, c] of Object.entries(CITIES)) { const b = document.createElement('button'); b.type = 'button'; b.className = k === CITY ? 'on' : ''; b.disabled = !open_(k);
-  b.innerHTML = `${open_(k) ? '' : '🔒 '}${c.name} <span style="color:#f4d840">${starStr(STARS[k])}</span><small>${open_(k) ? c.tag : CITIES[c.needs].name + ' 클리어 후 열림'}</small>`;
+  b.innerHTML = `${open_(k) ? '' : '🔒 '}${c.name} <span class="cst" data-k="${k}"></span><small>${open_(k) ? c.tag : CITIES[c.needs].name + ' 클리어 후 열림'}</small>`;
   b.onclick = () => { if (k === CITY) return; store.set('city', k); const n = $('nameIn').value.trim(); if (n) try { localStorage.setItem('bossName', n); } catch (e) {} location.search = '?city=' + k + (LOCK ? '&lock' : ''); };
   $('cityRow').appendChild(b); }
+function diffUI() {
+  for (const e of document.querySelectorAll('.cst')) { e.style.color = DCOL[DIFF]; e.textContent = starStr(STARS[SKEY(e.dataset.k)]); }
+  for (const b of $('diffRow').children) b.className = b.dataset.k === DIFF ? 'on' : '';
+  const D = BusSim.C.DIFF[DIFF], pc = f => (f > 1 ? '+' : '−') + Math.round(Math.abs(f - 1) * 100) + '%';
+  $('diffMsg').textContent = DIFF === 'normal' ? '기본 규칙 · 긴급 대출 1번' : `자금 ${pc(D.money)} · 목표 ${pc(D.goal)} · 운영비 ${pc(D.cost)} · ` + (D.rescue ? `긴급 대출 ${D.rescue}번 · 과징금 없음` : '긴급 대출 없음 · 과징금 2배');
+}
+for (const [k, D] of Object.entries(BusSim.C.DIFF)) { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = D.name;
+  b.onclick = () => { DIFF = k; store.set('diff', k); diffUI(); }; $('diffRow').appendChild(b); }
+diffUI();
 
 // ---------------------------------------------------------------- loading
 let started = false, boss = '';
@@ -261,7 +275,7 @@ function bootReady() {
   let saved = ''; try { saved = localStorage.getItem('bossName') || ''; } catch (e) {}
   $('nameIn').value = saved; $('startB').disabled = !saved.trim();
   const sv = store.get(SAVE, null);
-  { const R = RECS[CITY]; if (R && R.day) $('bootMsg').textContent = `준비 완료 · ${CONF.name} 최단 ${R.day}일차 · 도전 ${Object.keys(R.ch || {}).length}/4 · ${starStr(STARS[CITY])}`; }
+  { const R = RECS[SKEY()]; if (R && R.day) $('bootMsg').textContent = `준비 완료 · ${CONF.name} 최단 ${R.day}일차 · 도전 ${Object.keys(R.ch || {}).length}/4 · ${starStr(STARS[SKEY()])}`; }
   if (sv && sv.sim) { const b = $('resumeB'); b.style.display = ''; b.textContent = `이어하기 · ${sv.sim.day}일차 · ₩${won(sv.sim.money)}`; $('startB').textContent = '새로 시작'; }
 }
 $('nameIn').oninput = () => { $('startB').disabled = !$('nameIn').value.trim(); };
@@ -269,11 +283,11 @@ const SAVE = 'save_' + CITY;
 function begin(resumed) {
   store.set('city', CITY);
   try { localStorage.setItem('bossName', boss); } catch (e) {}
-  $('nameIn').blur(); $('boss').textContent = boss + ' 사장님';
+  $('nameIn').blur(); $('boss').textContent = boss + ' 사장님' + (DIFF === 'normal' ? '' : ' · ' + sim.D.name);
   $('boot').style.opacity = 0; setTimeout(() => { $('boot').style.display = 'none'; }, 380);
   started = true; setMode(null);
   if (resumed) toast(`<b>${sir()}</b>, 다시 오셨군요.<br>${CONF.name} ${sim.day}일차 · 자금 ₩${won(sim.money)}에서 이어갑니다.<br>버스는 종점에서 다시 출발합니다.`, 5000);
-  else toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.C.START_MONEY)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.<br>${CONF.intro}` + (startBonus() ? `<br><small>다른 도시에서 모은 ★ 덕분에 진출 지원금 +₩${won(startBonus())}</small>` : ''), 7000);
+  else toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.money)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.<br>${CONF.intro}` + (startBonus() ? `<br><small>다른 도시에서 모은 ★ 덕분에 진출 지원금 +₩${won(startBonus())}</small>` : ''), 7000);
 }
 function saveGame() { if (started && sim && sim.state === 'play' && (sim.stops.length || sim.day > 1)) store.set(SAVE, { boss, at: Date.now(), sim: sim.save() }); }
 function dropSave() { try { localStorage.removeItem(SAVE); } catch (e) {} }
@@ -283,13 +297,14 @@ $('nameForm').onsubmit = e => { e.preventDefault();
   boss = $('nameIn').value.trim().slice(0, 8); if (!boss) return;
   dropSave();
   if (!QS.has('seed')) { sim.seed = Math.floor(Math.random() * 1e9); sim.startDay(); }
-  sim.money += startBonus();   // a different run of weather and festivals every game
+  sim.setDiff(DIFF, true); sim.money += startBonus();   // a different run of weather and festivals every game
   begin(false);
 };
 $('resumeB').onclick = () => {
   const sv = store.get(SAVE, null); if (!sv) return;
   boss = (sv.boss || $('nameIn').value.trim() || '김버스').slice(0, 8);
   if (!sim.load(sv.sim)) { dropSave(); $('resumeB').style.display = 'none'; $('bootMsg').textContent = '저장한 판을 불러오지 못했습니다. 새로 시작해 주세요.'; return; }
+  DIFF = sim.diff; diffUI();
   begin(true);
 };
 const NAMES = { projection: '지도 좌표', roads: '도로망', demand: '승객 수요' };
@@ -1180,9 +1195,9 @@ function hud() {
   for (const ev of sim.events.splice(0)) {
     if (ev.type === 'req') toast(`📋 <b>주민 요청</b><br>🏠 주거지 ↔ 🚩 ${esc(ev.q.to.name)} 버스 연결<br>보상 ₩${won(ev.q.reward)} · ${ev.q.due}일차까지<br><small>아래 주황색 칩을 누르면 위치를 보여 줍니다</small>`, 5000);
     if (ev.type === 'reqDone') toast(`✅ <b>주민 요청 해결!</b><br>${esc(ev.q.to.name)} 연결 · 보상 <b style="color:#7ec454">+₩${won(ev.q.reward)}</b>`, 4500);
-    if (ev.type === 'star') { STARS[CITY] = [0, 1, 2].map(i => (STARS[CITY] && STARS[CITY][i]) || sim.stars[i] ? 1 : 0); store.set('stars', STARS);
+    if (ev.type === 'star') { { const K = SKEY(); STARS[K] = [0, 1, 2].map(i => (STARS[K] && STARS[K][i]) || sim.stars[i] ? 1 : 0); } store.set('stars', STARS);
       toast(`⭐ <b>별 획득! ${starStr(sim.stars)}</b><br>${['하루 승객 ' + C.GOAL.toLocaleString() + '명 달성', '회사 가치 ₩' + won(sim.worthGoal) + ' 달성', '서비스 평가 A등급 ' + C.STARS.STREAK + '일 연속'][ev.n]}<br><small>별은 다음 도시의 진출 지원금이 됩니다 (★ 하나에 ₩${won(BONUS_PER_STAR)})</small>`, 5500); }
-    if (ev.type === 'rescue') toast(`🏦 <b>긴급 대출</b><br>자금이 바닥나 은행이 ₩${won(C.LOAN)}을 빌려주었습니다.<br>하루 이자 ${C.LOAN_RATE * 100}% · 한 번 더 바닥나면 파산입니다.<br><small>회사 정보 › 자금에서 갚을 수 있습니다</small>`, 7000);
+    if (ev.type === 'rescue') toast(`🏦 <b>긴급 대출</b><br>자금이 바닥나 은행이 ₩${won(C.LOAN)}을 빌려주었습니다.<br>하루 이자 ${C.LOAN_RATE * 100}% · 한 번 더 바닥나면 ${sim.loans < sim.D.rescue ? '한 번 더 빌려줍니다' : '파산입니다'}.<br><small>회사 정보 › 자금에서 갚을 수 있습니다</small>`, 7000);
     if (ev.type === 'incident') showIncident(ev.inc);
     if (ev.type === 'reqFail') toast(`⌛ 주민 요청 기한 만료<br>${esc(ev.q.to.name)} 연결이 이루어지지 않았습니다`, 4000);
     if (ev.type === 'mile') toast(`🏅 <b>하루 승객 ${ev.n.toLocaleString()}명 돌파!</b><br>시 장려금 <b style="color:#7ec454">+₩${won(ev.bonus)}</b> · 다음 목표 ${ev.next.toLocaleString()}명`, 4500);
@@ -1198,7 +1213,7 @@ function hud() {
       if (ev.type === 'win') {
         { const k = $('overKeep'); k.style.display = ''; k.onclick = () => { sim.keepPlaying(); $('over').style.display = 'none'; saveGame(); toast('목표를 달성했습니다. 이제 회사 가치를 키워 보세요 — <b>회사 정보 › 자금</b>', 4500); }; }
         if (!cleared.includes(CITY)) { cleared.push(CITY); store.set('cleared', cleared); }
-        { const R = RECS[CITY] || (RECS[CITY] = { ch: {} }), ch = { '대출 없이 클리어': !sim.loanUsed, '버스 10대 이하로 클리어': sim.maxBuses <= 10, '3일 안에 클리어': sim.day <= 3, '노선 3개 이하로 클리어': sim.lines.length <= 3 };
+        { const R = RECS[SKEY()] || (RECS[SKEY()] = { ch: {} }), ch = { '대출 없이 클리어': !sim.loanUsed, '버스 10대 이하로 클리어': sim.maxBuses <= 10, '3일 안에 클리어': sim.day <= 3, '노선 3개 이하로 클리어': sim.lines.length <= 3 };
           const newBest = !R.day || sim.day < R.day; if (newBest) R.day = sim.day; R.pax = Math.max(R.pax || 0, sim.best, sim.today);
           const got = Object.keys(ch).filter(k => ch[k]), fresh = got.filter(k => !R.ch[k]); for (const k of got) R.ch[k] = 1; store.set('records', RECS);
           $('overP').textContent += `\n\n⭐ ${starStr(sim.stars)}  ·  최단 기록 ${R.day}일차${newBest ? ' (신기록!)' : ''}` + (got.length ? '\n🏅 ' + got.map(k => k + (fresh.includes(k) ? ' (새 도전 달성)' : '')).join('\n🏅 ') : '') + '\n\n계속 운영하면 남은 ★(회사 가치, A등급 연속)에 도전할 수 있습니다.'; }
@@ -1432,7 +1447,7 @@ function infoHTML(tab) {
         <div class="legend grid">${Object.entries(cost).filter(e => e[1] > 0).map(([k, v]) => `<span>${dot(CAT[k][1])}${CAT[k][0]} <b>${won(v)}</b></span>`).join('')}</div>
         ${tiles([['요금 수입', W_(L.fare)], ['시 지원금', W_(L.subsidy)], ['임대 수입', W_(L.rent || 0)], ['매각 대금', W_(L.refund)]])}</div>
       <h2>은행 <span class="dim">· 한 판에 한 번</span></h2><div class="card">${sim.loan ? `<div class="step"><b>대출 잔액 ${W_(sim.loan)} · 하루 이자 ${W_(sim.loan * C.LOAN_RATE)}</b><button data-act="repay" data-d="1">전액 상환</button></div>`
-        : sim.loanUsed ? '<span class="dim">대출을 이미 사용했습니다. 다음에 자금이 바닥나면 파산입니다.</span>' : `<div class="step"><b>대출 ${W_(C.LOAN)} · 하루 이자 ${C.LOAN_RATE * 100}%</b><button data-act="loan" data-d="1">받기</button></div><div class="dim">받지 않아도 자금이 바닥나면 자동으로 한 번 실행됩니다.</div>`}</div>
+        : sim.loans >= Math.max(1, sim.D.rescue) ? '<span class="dim">대출을 이미 사용했습니다. 다음에 자금이 바닥나면 파산입니다.</span>' : `<div class="step"><b>대출 ${W_(C.LOAN)} · 하루 이자 ${C.LOAN_RATE * 100}%</b><button data-act="loan" data-d="1">받기</button></div><div class="dim">받지 않아도 자금이 바닥나면 자동으로 한 번 실행됩니다.</div>`}</div>
       <h2>부동산 <span class="dim">· 정류장을 탭해 주변 업무용 빌딩을 사고팝니다</span></h2><div class="card">
         ${tiles([['보유', lots.length + '곳'], ['시세 합계', W_(lotV)], ['평가 손익', delta(lotV - lotP)], ['하루 임대료', W_(sim.rentAll())]])}
         <div class="row" style="margin-top:8px"><div class="dim">회사 가치 (자금 + 부동산 + 차량)</div><b>${W_(sim.worth)}</b></div>

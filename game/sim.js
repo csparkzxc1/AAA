@@ -31,6 +31,10 @@
     FARE_MIN: 1200, FARE_MAX: 3200, FARE_STEP: 100, FARE_REQ_MAX: 300, FARE_ELAST: 1.3,
     SURNAMES: '김이박최정강조윤장임한오서신권황안송류홍', GIVEN: ['민수', '영호', '성진', '지훈', '현우', '동현', '상철', '경수', '미영', '은정', '수진', '정희', '재석', '태호', '병철', '순자', '영숙', '준호', '승민', '기현'],
     START_MONEY: 3000000,
+    // difficulty, chosen when a game starts: factors on start money, the rider goal, running costs, patience, time between incidents and fines; rescue = emergency loans before bankruptcy
+    DIFF: { easy:   { name: '쉬움',   money: 1.25, goal: 0.9,  cost: 0.85, pat: 1.2, rescue: 2, inc: 1.8,  fine: 0 },
+            normal: { name: '보통',   money: 1,    goal: 1,    cost: 1,    pat: 1,   rescue: 1, inc: 1,    fine: 1 },
+            hard:   { name: '어려움', money: 0.85, goal: 1.15, cost: 1.08, pat: 0.9, rescue: 0, inc: 0.65, fine: 2 } },
     REFUND: 0.5,           // share of the price returned when a stop or bus is removed
     GOAL: 3000,            // passengers in one day
     MINOR_ROAD_PENALTY: 1.6, // routing prefers main roads
@@ -165,7 +169,7 @@
       for (const d of this.blds || []) { d.stop = null; d.own = null; }
       for (const d of this.demand) { d.g = 1; d.w = d.w0; }
       this.endless = false;
-      this.stars = [0, 0, 0]; this.streakA = 0; this.loan = 0; this.loanUsed = false; this.maxBuses = 0;
+      this.stars = [0, 0, 0]; this.streakA = 0; this.loan = 0; this.loanUsed = false; this.loans = 0; if (!this.D) { this.D = C.DIFF.normal; this.diff = 'normal'; } this.maxBuses = 0;
       this.fx = []; this.incident = null; this.incN = 0; this.incT = C.DAY_SEC * 1.15; this.strikeDay = 0;
       this.depot = false;
       this.pairs = [];
@@ -234,7 +238,13 @@
     trackCost(len, type) { const T = C.TYPES[type]; return T.track ? Math.max(1e5, Math.round(len / 1000 * T.track / 1e5) * 1e5) : 0; }
     payTrack(v) { this.money -= v; this.dayCost += v; this.led.stop += v; }
     fuelOf(line) { return (line ? this.T(line).fuel * (line.ev ? C.EV.FUEL : 1) : C.FUEL) * (this.fuelF || 1); }
-    runCost(line) { return this.wage + this.fuelOf(line) + this.maint; }   // one bus, one day
+    setDiff(k, fresh) {   // the goal, patience and incident pace live in C (one game per page); the rest is read from this.D
+      this.diff = C.DIFF[k] ? k : 'normal'; const D = this.D = C.DIFF[this.diff];
+      const B = C.BASE || (C.BASE = { GOAL: C.GOAL, PATIENCE: C.PATIENCE, INC_EVERY: C.INC_EVERY });
+      C.GOAL = Math.round(B.GOAL * D.goal / 50) * 50; C.PATIENCE = B.PATIENCE * D.pat; C.INC_EVERY = B.INC_EVERY * D.inc;
+      if (fresh) this.money = Math.round(C.START_MONEY * D.money / 1e5) * 1e5;
+    }
+    runCost(line) { return (this.wage + this.fuelOf(line) + this.maint) * this.D.cost; }   // one bus, one day
     isPeak(h = this.hour) { return C.PEAK.some(p => h >= p[0] && h < p[1]); }
     restF() { return this.depot ? C.DEPOT.REST : C.REST_COST; }
     /** a bus's speed factor from its driver's experience */
@@ -270,9 +280,9 @@
     }
     // ---- bank
     takeLoan(auto) {
-      if (this.loanUsed) return '대출은 한 판에 한 번만 받을 수 있습니다';
-      this.loan = C.LOAN; this.loanUsed = true; this.money += C.LOAN;
-      this.notice(auto ? `자금이 바닥나 은행이 긴급 대출 ₩${C.LOAN / 1e4}만을 내주었습니다 (하루 이자 ${C.LOAN_RATE * 100}%). 다음엔 파산입니다` : `은행 대출 ₩${C.LOAN / 1e4}만 실행 (하루 이자 ${C.LOAN_RATE * 100}%)`, auto ? 'bad' : 'info');
+      if (this.loans >= (auto ? this.D.rescue : Math.max(1, this.D.rescue))) return '대출 한도를 모두 썼습니다';
+      this.loan += C.LOAN; this.loans++; this.loanUsed = true; this.money += C.LOAN;
+      this.notice(auto ? `자금이 바닥나 은행이 긴급 대출 ₩${C.LOAN / 1e4}만을 내주었습니다 (하루 이자 ${C.LOAN_RATE * 100}%). ${this.loans < this.D.rescue ? '긴급 대출은 한 번 더 남았습니다' : '다음엔 파산입니다'}` : `은행 대출 ₩${C.LOAN / 1e4}만 실행 (하루 이자 ${C.LOAN_RATE * 100}%)`, auto ? 'bad' : 'info');
       return null;
     }
     repayLoan() {
@@ -717,7 +727,7 @@
         reqs: this.reqs.map(q => ({ id: q.id, from: this.demand.indexOf(q.from), to: this.demand.indexOf(q.to), dist: q.dist, due: q.due, reward: q.reward })), nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
         stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay, use: s.use || 0, useY: s.useY || 0, heat: s.heat || 0 })),
         endless: !!this.endless, lotsV: 3, lots: this._lots || this.blds.filter(d => d.own).map(d => ({ i: d.i, paid: d.own.paid, day: d.own.day, lv: d.own.lv || 0 })),
-        stars: this.stars, streakA: this.streakA, loan: this.loan, loanUsed: this.loanUsed, maxBuses: this.maxBuses, fx: this.fx, incN: this.incN, incT: this.incT, strikeDay: this.strikeDay, depot: this.depot,
+        stars: this.stars, streakA: this.streakA, loan: this.loan, loanUsed: this.loanUsed, loans: this.loans, diff: this.diff, maxBuses: this.maxBuses, fx: this.fx, incN: this.incN, incT: this.incT, strikeDay: this.strikeDay, depot: this.depot,
         grow: this.demand.map((d, i) => d.g > 1 ? [i, Math.round(d.g * 1000) / 1000] : null).filter(Boolean),
         lines: this.lines.map(lineOut),
         buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver, born: b.born || 1 })) };
@@ -748,6 +758,7 @@
         }
         for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue', 'reqN', 'reqT', 'reqDone', 'mile']) if (o[k] !== undefined) this[k] = o[k];
         this.led = Object.assign(this.newLedger(), this.led);
+        this.setDiff(o.diff || 'normal'); this.loans = o.loans != null ? o.loans : (this.loanUsed ? 1 : 0);
         for (const [k, d] of [['stars', [0, 0, 0]], ['streakA', 0], ['loan', 0], ['loanUsed', false], ['maxBuses', this.buses.length], ['fx', []], ['incN', 0], ['incT', this.t + C.DAY_SEC], ['strikeDay', 0], ['depot', false]]) this[k] = o[k] !== undefined ? o[k] : d;
         for (const [i, g] of o.grow || []) if (this.demand[i]) this.demand[i].g = g;
         this.endless = !!o.endless; if (o.lotsV === 3 && !this.all.length) this._lots = o.lots; else for (const q of o.lots || []) { const d = o.lotsV === 3 ? this.all[q.i] : null; if (d && d.buy) d.own = { paid: q.paid, day: q.day, lv: q.lv || 0 }; else this.money += q.paid; }   // older saves counted property differently: refunded
@@ -881,7 +892,7 @@
       // money and clock
       const u = dt / C.DAY_SEC, ad = this.promo * u; let run = ad;
       for (const b of this.buses) { const f = b.rest ? this.restF() : 1, one = this.runCost(b.line) * u * f; b.line.cost += one; run += one;
-        this.led.fuel += this.fuelOf(b.line) * u * f; this.led.wage += this.wage * u * f; this.led.maint += this.maint * u * f; }
+        const g = u * f * this.D.cost; this.led.fuel += this.fuelOf(b.line) * g; this.led.wage += this.wage * g; this.led.maint += this.maint * g; }
       this.led.promo += ad;
       this.money -= run; this.dayCost += run;
       this.t += dt;
@@ -889,14 +900,14 @@
       if (C.REQ) this.stepRequests(dt);
       if (this.today >= C.GOAL && !this.stars[0]) this.star(0);
       if (!this.endless && this.today >= C.GOAL) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
-      if (this.money < 0 && C.LOAN && !this.loanUsed) { this.takeLoan(true); this.events.push({ type: 'rescue' }); }
+      if (this.money < 0 && C.LOAN && this.loans < this.D.rescue) { this.takeLoan(true); this.events.push({ type: 'rescue' }); }
       if (this.money < 0) { this.state = 'lose'; this.events.push({ type: 'lose' }); return; }
       if (this.t >= this.day * C.DAY_SEC) {
         // city review of the day: grade, subsidy or fine, complaints
         const g = this.gov, tot = this.today + this.lost;
         if (tot >= 50) {
           g.ratio = this.today / tot;
-          const [, grade, rate] = C.GRADES.find(r => g.ratio >= r[0]), amt = rate > 0 ? Math.round(rate * this.today / 1e4) * 1e4 : rate;
+          const [, grade, rate] = C.GRADES.find(r => g.ratio >= r[0]), amt = rate > 0 ? Math.round(rate * this.today / 1e4) * 1e4 : rate * this.D.fine;
           g.grade = grade; g.subsidy = amt; g.total += amt;
           this.money += amt;
           if (amt > 0) { this.led.subsidy += amt; this.dayIncome += amt; } else if (amt < 0) { this.led.fine -= amt; this.dayCost -= amt; }

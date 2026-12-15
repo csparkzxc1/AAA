@@ -4,7 +4,7 @@ const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/geomdan/d
 C.GATES = [['서울 강서 방면', 126.7440, 37.5680], ['김포 방면', 126.7000, 37.6290], ['청라·서구청 방면', 126.6700, 37.5610], ['검단산단·강화 방면', 126.6410, 37.6000], ['계양·부평 방면', 126.7300, 37.5610]];
 C.GROW = (process.env.GROW || '0.6,0.1,1.3').split(',').map(Number);
 const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
-const withB = s => { if (BLD) s.setBuildings(BLD); return s; };
+const withB = s => { if (BLD) s.setBuildings(BLD); if (process.env.DIFF) s.setDiff(process.env.DIFF, true); return s; };   // DIFF=easy|hard
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { sageori: [126.6570, 37.6017], wanjeong: [126.6730, 37.5925], majeon: [126.6660, 37.5975], ara: [126.7130, 37.5930], jungang: [126.7090, 37.6040], hosu: [126.7200, 37.6130],
   gyeyang: [126.7365, 37.5713], wondang: [126.6900, 37.5960], dangha: [126.6730, 37.5850], bullo: [126.6880, 37.6080], araS: [126.7080, 37.5860], araE: [126.7230, 37.5980],
