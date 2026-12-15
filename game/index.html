@@ -643,7 +643,37 @@ function loadBuildings() {
     im.src = CONF.base + j.file;
   }).catch(() => {});
 }
-function bldAt(x, y) { if (!bmap) return null; const i = x * bmap.s | 0, j = y * bmap.s | 0; if (i < 0 || j < 0 || i >= bmap.w || j >= bmap.h) return null; const v = bmap.id[j * bmap.w + i]; return v ? sim.blds[v - 1] : null; }
+function bldAt(x, y) { if (!bmap) return null; const i = x * bmap.s | 0, j = y * bmap.s | 0; if (i < 0 || j < 0 || i >= bmap.w || j >= bmap.h) return null; const v = bmap.id[j * bmap.w + i]; return v ? sim.all[v - 1] : null; }
+// ---- what a building is: its own name, the complex or campus it stands in, a brand read off the name
+const KIND = { a: ['🏢', '아파트'], h: ['🏠', '주택'], c: ['🏬', '업무·상업 건물'], e: ['🏫', '학교'], p: ['🏛️', '공공시설'], i: ['🏭', '산업시설'], x: ['🏢', '건물'] };
+const BRANDS = ['롯데캐슬', '푸르지오', '래미안', '힐스테이트', '아이파크', 'e편한세상', '이편한세상', '더샵', '자이', 'SK뷰', '센트레빌', '위브', '데시앙', '우미린', '호반', '반도유보라', '금강펜테리움', '파라곤', '한신', '주공', 'LH', '휴먼시아', '꿈에그린', '포레나', '스위첸', '리슈빌', '중흥', '부영', '시범', '현대', '삼성', '대우', '두산', '한화', '쌍용', '신동아', '벽산', '동아', '삼익', '풍림'];
+const isDong = n => /^[0-9]{1,4}(동)?$/.test(n) || /^[A-Za-z가-하]동$/.test(n);
+function bldTitle(d) { const K = KIND[d.k] || KIND.x, dong = d.name && isDong(d.name) ? d.name.replace(/동$/, '') + '동' : '';
+  if (d.k === 'a' || (d.zone && dong)) return [K[0], [d.zone || (!dong && d.name) || K[1], dong].filter(Boolean).join(' ')];
+  return [K[0], d.name && !dong ? d.name : d.zone || K[1]]; }
+const brandOf = n => BRANDS.find(b => n && n.includes(b)) || '';
+let zoneCache = null;
+/** every complex / campus: its buildings, floor area, tallest block, where it is on the map */
+function zones() { if (zoneCache) return zoneCache; zoneCache = new Map();
+  for (const d of sim.all) { if (!d.zone) continue; let z = zoneCache.get(d.zone); if (!z) zoneCache.set(d.zone, z = { name: d.zone, k: d.k, list: [], w: 0, top: 0, x: 0, y: 0 });
+    z.list.push(d); z.w += d.w0; z.top = Math.max(z.top, d.floors); z.x += d.x * d.w0; z.y += d.y * d.w0; }
+  for (const z of zoneCache.values()) { z.x /= z.w || 1; z.y /= z.w || 1; }
+  return zoneCache; }
+let labelCache = null;
+function mapLabels() { if (labelCache) return labelCache; labelCache = [];
+  for (const z of zones().values()) if (z.w >= 3) labelCache.push({ t: z.name.replace(/아파트$/, ''), x: z.x, y: z.y, w: z.w, k: z.k });
+  for (const d of sim.all) if (d.name && !isDong(d.name) && !d.zone && d.w0 >= 3 && d.vis) labelCache.push({ t: d.name, x: d.x, y: d.y, w: d.w0 * 1.5, k: d.k, d });
+  labelCache.sort((a, b) => b.w - a.w); return labelCache; }
+function drawLabels(px, vis) {
+  if (!sim.all.length || cam.z < 0.75 || mode) return;
+  const used = []; let n = 0; ctx.font = `bold ${11 * px}px sans-serif`; ctx.textAlign = 'center';
+  for (const L of mapLabels()) { if (n >= 14) break; if (!vis(L.x, L.y, 0)) continue;
+    const w = ctx.measureText(L.t).width + 8 * px, h = 15 * px, m = L.d ? lotMask(L.d) : null, x = m ? m.cx : L.x, y = (m ? m.top : L.y - 26) - 8 * px;
+    if (used.some(u => Math.abs(u.x - x) < (u.w + w) / 2 && Math.abs(u.y - y) < h)) continue; used.push({ x, y, w }); n++;
+    ctx.globalAlpha = 0.72; ctx.fillStyle = '#15151c'; ctx.fillRect(x - w / 2, y - 11 * px, w, h); ctx.globalAlpha = 1;
+    ctx.fillStyle = L.k === 'a' ? '#ffe9a8' : L.k === 'e' ? '#b9f0c0' : '#fff'; ctx.fillText(L.t, x, y); }
+}
+
 function loadOcclusion() {
   const o = proj.occlusion; if (!o) return;
   const im = new Image();
@@ -914,6 +944,7 @@ function draw() {
   }
   ctx.textBaseline = 'alphabetic';
   drawLots(px, vis);
+  drawLabels(px, vis);
   drawReqs(px, vis);
   drawFest(px, vis);
   drawWeather();
@@ -1057,7 +1088,9 @@ function drawLots(px, vis) {
   if (L) L.forEach((d, i) => { if (!vis(d.x, d.y, 300)) return; const on = i >= pg * per && i < pg * per + per; if (!on) return;      // the buildings on this page of the list light up, numbered on the roof
     const m = lit(d, 0.4 + 0.15 * Math.sin(now / 250)), x = m ? m.cx : d.x, y = (m ? m.top : d.y) - 6 * px;
     ctx.font = `bold ${14 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3.5 * px; ctx.strokeStyle = '#15151c'; ctx.strokeText(i + 1, x, y); ctx.fillStyle = d.own ? '#f4d840' : '#fff'; ctx.fillText(i + 1, x, y); });
-  if (sel && sel.type === 'bld' && !lotFx.some(f => f.d === sel.b)) lit(sel.b, sel.b.own ? 0.12 : 0.45 + 0.2 * Math.sin(now / 220));
+  if (sel && sel.type === 'bld' && !lotFx.some(f => f.d === sel.b)) { const z = sel.b.zone && zones().get(sel.b.zone);
+    if (z) for (const d of z.list) if (d !== sel.b && vis(d.x, d.y, 300)) lit(d, 0.22);                       // the rest of its complex glows faintly
+    lit(sel.b, sel.b.own ? 0.12 : 0.45 + 0.2 * Math.sin(now / 220)); }
   for (const o of sim.blds) { if (!o.own || !vis(o.x, o.y, 300) || lotFx.some(f => f.d === o && !f.sell)) continue;                      // my property: the company flag on its roof
     const m = lotMask(o), y = m ? m.top : o.y, d = { x: m ? m.cx : o.x };
     ctx.fillStyle = '#15151c'; ctx.fillRect(d.x - px, y - 16 * px, 2 * px, 16 * px); ctx.fillStyle = '#f4d840'; ctx.fillRect(d.x + px, y - 16 * px, 9 * px, 6 * px); ctx.strokeStyle = '#15151c'; ctx.lineWidth = px; ctx.strokeRect(d.x + px, y - 16 * px, 9 * px, 6 * px); }
@@ -1195,11 +1228,13 @@ function panelInfo() {
     h = `<b>🏢 주변 업무용 빌딩</b> ${L.length}곳 · 보유 ${own.length}곳` + (own.length ? ` · 임대료 하루 <b class="pos">₩${won(own.reduce((a, d) => a + sim.lotRent(d), 0))}</b>` : '') +
       `<br>이 정류장 어제 이용 ${(s.useY || 0).toLocaleString()}명 · 시세 <b>${Math.round(heat * 100)}%</b> <small>(이용객이 ${C.LOT.PAX}명에 가까울수록 최대 ${Math.round((1 + C.LOT.HEAT) * 100)}%까지 천천히 오릅니다)</small>` +
       `<br><small>번호가 붙어 빛나는 건물이 매물입니다. 지도에서 건물을 직접 탭해 골라도 됩니다(업무용 빌딩만). 임대료는 시세의 ${C.LOT.RENT * 100}%/일, 팔 때는 시세의 ${C.LOT.SELL * 100}%를 받습니다.</small>`;
-  } else if (sel.type === 'bld') { const d = sel.b, v = sim.lotValue(d);
-    h = `<b>🏢 업무용 빌딩</b> · ${d.floors}층 · 연면적 ${Math.round(d.w0 * 1000).toLocaleString()}㎡` + (d.own ? ' · <b class="pos">보유 중</b>' : '') +
-      `<br>시세 <b>₩${won(v)}</b> · 임대료 하루 <b class="pos">₩${won(sim.lotRent(d))}</b>` + (d.own ? ` · 산 값 ₩${won(d.own.paid)}` : '') +
+  } else if (sel.type === 'bld') { const d = sel.b, v = sim.lotValue(d), [ic, title] = bldTitle(d), K = KIND[d.k] || KIND.x, z = d.zone && zones().get(d.zone), br = d.k === 'a' ? brandOf(d.zone || d.name) : '';
+    h = `<b>${ic} ${title}</b>` + (d.own ? ' · <b class="pos">보유 중</b>' : '') + `<br>${K[1]} · ${d.floors}층 · 연면적 ${Math.round(d.w0 * 1000).toLocaleString()}㎡` + (br ? ` · 브랜드 ${br}` : '');
+    if (z && z.list.length > 1) h += `<br><small>${d.k === 'a' ? '단지' : '구역'} ${z.name}: ${z.list.length}개 동 · 최고 ${z.top}층 · 연면적 ${Math.round(z.w * 1000).toLocaleString()}㎡` + (d.k === 'a' ? ` · 약 ${Math.round(z.w * 1000 / 115 / 10) * 10}세대(추정)` : '') + '</small>';
+    if (d.buy) h += `<br>시세 <b>₩${won(v)}</b> · 임대료 하루 <b class="pos">₩${won(sim.lotRent(d))}</b>` + (d.own ? ` · 산 값 ₩${won(d.own.paid)}` : '') +
       (d.stop ? `<br><small>가까운 내 정류장 어제 이용 ${(d.stop.useY || 0).toLocaleString()}명 · 시세 ${Math.round(sim.lotHeat(d) * 100)}% (이용객이 늘면 천천히 오릅니다). 팔 때는 시세의 ${C.LOT.SELL * 100}%를 받습니다.</small>`
               : '<br><small>내 정류장 300m 안의 빌딩만 살 수 있습니다. 근처에 정류장을 먼저 지으세요.</small>');
+    else h += `<br><small>${d.k === 'a' || d.k === 'h' ? '주거용이라 회사가 살 수 없습니다. 주민은 가까운 정류장의 승객이 됩니다.' : '회사가 살 수 없는 건물입니다.'}</small>`;
   } else if (sel.type === 'stop') { const s = sel.stop;
     h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.join(', ') : ''}<br>대기 ${s.waiting}명 · ` +
       (s.lines.length ? s.lines.map(l => `<span style="color:${l.color}">●</span>${l.no}번`).join(' ') + (s.lines.length > 1 ? ' · <b class="pos">환승 정류장</b>' : '') : '<span class="neg">노선 없음 — 승객이 타지 못합니다</span>') +
@@ -1249,8 +1284,8 @@ function select(x) {
     btn('‹ 정류장', '', () => select({ type: 'stop', stop: s }));
   } else if (sel.type === 'bld') { const d = sel.b, v = sim.lotValue(d);
     if (d.own) twiceN(`매각<br><small>+₩${won(Math.round(v * C.LOT.SELL / 1e4) * 1e4)}</small>`, () => { const e = sim.sellLot(d); if (!e) lotEffect(d, true); toast(e || '빌딩을 팔았습니다'); saveGame(); select({ type: 'bld', b: d }); }).classList.add('go');
-    else if (d.stop) btn(`이 빌딩 매입<br><small>₩${won(v)}</small>`, 'go', () => { const e = sim.buyLot(d); if (!e) lotEffect(d, false); toast(e || `업무용 빌딩을 샀습니다 · 임대료 하루 ₩${won(sim.lotRent(d))}`); saveGame(); select({ type: 'bld', b: d }); });
-    if (d.stop) btn('주변 빌딩 목록', '', () => select({ type: 'lots', stop: d.stop, page: 0, show: true }));
+    else if (d.buy && d.stop) btn(`이 빌딩 매입<br><small>₩${won(v)}</small>`, 'go', () => { const e = sim.buyLot(d); if (!e) lotEffect(d, false); toast(e || `업무용 빌딩을 샀습니다 · 임대료 하루 ₩${won(sim.lotRent(d))}`); saveGame(); select({ type: 'bld', b: d }); });
+    if (d.buy && d.stop) btn('주변 빌딩 목록', '', () => select({ type: 'lots', stop: d.stop, page: 0, show: true }));
     btn('닫기', '', () => select(null));
   } else if (sel.type === 'stop') { const s = sel.stop;
     if (sim.lotsOf(s).length) btn(`주변 빌딩<br><small>${sim.lotsOf(s).filter(d => d.own).length}곳 보유</small>`, '', () => select({ type: 'lots', stop: s, page: 0, show: true }));

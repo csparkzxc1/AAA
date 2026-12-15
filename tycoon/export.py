@@ -267,23 +267,32 @@ def occlusion(bdepth, box):
             "about": "R*256+G = flat row (+1) of the building covering this pixel; hidden if > the object's flat y. B = 255 on walls, 0 on roofs"}
 
 
-def buildings(blds, view, terr, box):
-    """Office / commercial buildings the player can buy one by one: a list (screen
-    position, floor area) plus a half-resolution PNG whose pixels say which of them
-    is drawn there (R * 256 + G = index + 1, 0 = none)."""
+ZONE_KINDS = {"residential": "a", "school": "e", "university": "e", "college": "e", "kindergarten": "e",
+              "commercial": "c", "retail": "c", "industrial": "i"}
+
+
+def buildings(blds, view, terr, box, landuse=()):
+    """Every building as the game needs it: a list (screen position, floor area, what it is,
+    its own name, the named complex / campus it stands in) plus a half-resolution PNG whose
+    pixels say which building is drawn there (R * 256 + G = index + 1, 0 = none).
+    Office / commercial buildings of 500 m2 floor area or more are flagged as buyable."""
     from . import buildings as B
     bid = getattr(B.draw, "bid", None)
     if bid is None:
         return None
+    zones = []
+    for t, g, _ in landuse:
+        kind = ZONE_KINDS.get(t.get("landuse")) or ZONE_KINDS.get(t.get("amenity"))
+        if kind and t.get("name") and g.geom_type in ("Polygon", "MultiPolygon") and g.is_valid:
+            zones.append((g.area, kind, t["name"].strip(), g))
+    zones.sort(key=lambda z: z[0])                       # the smallest area that contains a building names it
+    ztree = shapely.STRtree([z[3] for z in zones]) if zones else None
     cand = []
     for b in blds:
-        if "sprite" in b or "_pid" not in b or b["style"] in ("apt", "house", "canopy", "school", "church", "hanok", "stone", "brick"):
-            continue
-        if b.get("cat") in ("res", "edu", "pub"):
+        if "sprite" in b or "_pid" not in b:
             continue
         floor = b["poly"].area * max(1.0, (b["h"] - b["min_h"]) / 3.3)
-        if floor >= 500:
-            cand.append((floor, b))
+        cand.append((floor, b))
     cand.sort(key=lambda t: -t[0])
     cand = cand[:65000]
     lut = np.zeros(int(bid.max()) + 2, np.uint16)
@@ -293,20 +302,50 @@ def buildings(blds, view, terr, box):
     ids = np.where(half >= 0, lut[np.maximum(half, 0)], 0).astype(np.uint16)
     rgb = np.dstack([ids >> 8, ids & 255, np.zeros_like(ids)]).astype(np.uint8)
     Image.fromarray(rgb, "RGB").save(GAME / "data" / "buildings.png", optimize=True)
-    xy = np.array([[b["poly"].centroid.x, b["poly"].centroid.y] for _, b in cand])
+    cen = shapely.points([[b["poly"].centroid.x, b["poly"].centroid.y] for _, b in cand])
+    xy = shapely.get_coordinates(cen)
     flat = view.ground(xy)
     scr = _screen(view, terr, box, flat)
     seen = np.zeros(len(cand) + 1, bool)
     seen[np.unique(ids)] = True
-    rows = [[int(round(s[0])), int(round(s[1])), int(round(f[0])), int(round(f[1])), round(fl / 1000.0, 2),
-             max(1, int(round((b["h"] - b["min_h"]) / 3.3))), int(seen[n + 1])]
-            for n, ((fl, b), f, s) in enumerate(zip(cand, flat, scr))]
+    names, nidx = [], {}
+
+    def nid(s):
+        if not s:
+            return -1
+        if s not in nidx:
+            nidx[s] = len(names)
+            names.append(s)
+        return nidx[s]
+
+    rows, nbuy, nz, nn = [], 0, 0, 0
+    for n, ((fl, b), pt, f, s) in enumerate(zip(cand, cen, flat, scr)):
+        style, cat = b["style"], b.get("cat", "etc")
+        kind = ("a" if style == "apt" else "h" if style == "house" else "e" if cat == "edu" or style == "school" else
+                "p" if cat == "pub" else "i" if cat == "ind" else "c" if cat == "com" else "x")
+        buy = int(fl >= 500 and kind in ("c", "i", "x") and style not in ("canopy", "church", "hanok", "stone", "brick"))
+        zone = -1
+        if ztree is not None:
+            hit = [int(k) for k in ztree.query(pt, predicate="within")]
+            if hit:
+                z = zones[min(hit)]
+                if z[1] == "a" and kind in ("a", "h", "x", "c") or z[1] == "e" or z[1] == kind:
+                    zone = nid(z[2])
+                    if z[1] == "e" and kind in ("x", "c"):
+                        kind, buy = "e", 0                 # an unnamed block on a school ground is a school building
+        name = nid((b.get("name") or "").strip())
+        nbuy += buy
+        nz += zone >= 0
+        nn += name >= 0
+        rows.append([int(round(s[0])), int(round(s[1])), int(round(f[0])), int(round(f[1])), round(fl / 1000.0, 2),
+                     max(1, int(round((b["h"] - b["min_h"]) / 3.3))), int(seen[n + 1]), buy, kind, name, zone])
     (GAME / "data" / "buildings.json").write_text(json.dumps(
-        {"about": "one row per buyable building, index = PNG value - 1: x, y screen px; fx, fy flat px; "
-                  "floor area in 1000 m2; floors; 1 if any of its pixels is visible",
-         "file": "data/buildings.png", "scale": 0.5, "w": int(ids.shape[1]), "h": int(ids.shape[0]), "list": rows},
-        separators=(",", ":")))
-    print(f"[export] buildings {len(rows)} buyable, {int(seen[1:].sum())} visible")
+        {"about": "one row per building, index = PNG value - 1: x, y screen px; fx, fy flat px; floor area in 1000 m2; "
+                  "floors; 1 if any pixel is visible; 1 if buyable; kind a=apartment h=house c=commercial e=school "
+                  "p=public i=industry x=other; own name and complex/campus name as indexes into names (-1 = none)",
+         "file": "data/buildings.png", "scale": 0.5, "w": int(ids.shape[1]), "h": int(ids.shape[0]), "names": names, "list": rows},
+        ensure_ascii=False, separators=(",", ":")))
+    print(f"[export] buildings {len(rows)}: buyable {nbuy}, own name {nn}, in a named complex {nz}, visible {int(seen[1:].sum())}")
     return len(rows)
 
 
@@ -334,7 +373,7 @@ def minimap(img, view, terr, box, blds):
     return {"file": "data/minimap.png", "scale": k, "w": im.width, "h": im.height, "counts": dict(n)}
 
 
-def run(img, view, terr, box, highways, blds, bdepth=None):
+def run(img, view, terr, box, highways, blds, bdepth=None, landuse=None):
     d = GAME / "data"
     d.mkdir(parents=True, exist_ok=True)
     proj = projection(view, terr, box, img.size)
@@ -342,7 +381,7 @@ def run(img, view, terr, box, highways, blds, bdepth=None):
     if bdepth is not None:
         proj["occlusion"] = occlusion(bdepth, box)
     proj["minimap"] = minimap(img, view, terr, box, blds)
-    proj["buildings"] = buildings(blds, view, terr, box)
+    proj["buildings"] = buildings(blds, view, terr, box, landuse or ())
     # self-check: the json-only projection must reproduce the renderer
     rng = np.random.default_rng(1)
     lon, lat = rng.uniform(LON0, LON1, 4000), rng.uniform(LAT0, LAT1, 4000)

@@ -88,7 +88,7 @@
 
   class Sim {
     constructor(roads, demand, proj) {
-      this.C = C; this.proj = proj; this.blds = [];
+      this.C = C; this.proj = proj; this.blds = []; this.all = [];
       const [mx, my] = proj.m_per_flat_px;
       this.mx = mx; this.my = my;
       // ---- road graph
@@ -326,7 +326,12 @@
     lotValue(d) { return Math.round((C.LOT.BASE + Math.min(d.w0, C.LOT.W_MAX) * C.LOT.PER_W) * this.lotHeat(d) / 1e4) * 1e4; }
     lotRent(d) { return Math.round(this.lotValue(d) * C.LOT.RENT / 1e3) * 1e3; }
     /** the buyable buildings, one by one (index = value in the building map - 1) */
-    setBuildings(j) { this.blds = j.list.map((r, i) => ({ i, t: 'o', x: r[0], y: r[1], fx: r[2], fy: r[3], w0: r[4], floors: r[5], vis: r[6], stop: null, own: null })); for (const q of this._lots || []) if (this.blds[q.i]) this.blds[q.i].own = { paid: q.paid, day: q.day }; this._lots = null;   // a save resumed before the list arrived
+    setBuildings(j) {
+      const N = j.names || [];
+      this.all = j.list.map((r, i) => ({ i, t: 'o', x: r[0], y: r[1], fx: r[2], fy: r[3], w0: r[4], floors: r[5], vis: r[6], buy: r.length > 7 ? r[7] : 1, k: r[8] || 'c',
+        name: r[9] >= 0 ? N[r[9]] : '', zone: r[10] >= 0 ? N[r[10]] : '', stop: null, own: null }));
+      this.blds = this.all.filter(d => d.buy);                       // the ones a company can buy: offices, shops, plants
+      for (const q of this._lots || []) if (this.all[q.i] && this.all[q.i].buy) this.all[q.i].own = { paid: q.paid, day: q.day }; this._lots = null;   // a save resumed before the list arrived
       if (this.stops && this.stops.length) this.assignDemand(); }
     lotsOf(stop) { return this.blds.filter(d => d.stop === stop && (d.vis || d.own)).sort((a, b) => b.w0 - a.w0); }
     get lots() { return this.blds.filter(d => d.own); }
@@ -335,7 +340,7 @@
     buyLot(d) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       if (d.own) return '이미 보유한 부동산입니다';
-      if (d.t !== 'o' || !this.blds.includes(d)) return '업무용 빌딩만 살 수 있습니다';
+      if (!d.buy) return '업무용 빌딩만 살 수 있습니다';
       if (!d.stop) return '내 정류장 300m 안의 빌딩만 살 수 있습니다';
       const v = this.lotValue(d); if (v > this.money) return '자금이 부족합니다';
       this.money -= v; this.dayCost += v; this.led.land += v; d.own = { paid: v, day: this.day };
@@ -580,7 +585,7 @@
         fare: this.fare, fareReq: this.fareReq, strike: this.strike, rs: this.rs, reqN: this.reqN, reqT: this.reqT, reqDone: this.reqDone, mile: this.mile,
         reqs: this.reqs.map(q => ({ id: q.id, from: this.demand.indexOf(q.from), to: this.demand.indexOf(q.to), dist: q.dist, due: q.due, reward: q.reward })), nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
         stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay, use: s.use || 0, useY: s.useY || 0, heat: s.heat || 0 })),
-        endless: !!this.endless, lotsV: 2, lots: this._lots || this.blds.filter(d => d.own).map(d => ({ i: d.i, paid: d.own.paid, day: d.own.day })),
+        endless: !!this.endless, lotsV: 3, lots: this._lots || this.blds.filter(d => d.own).map(d => ({ i: d.i, paid: d.own.paid, day: d.own.day })),
         lines: this.lines.map(lineOut),
         buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver })) };
     }
@@ -610,7 +615,7 @@
         }
         for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue', 'reqN', 'reqT', 'reqDone', 'mile']) if (o[k] !== undefined) this[k] = o[k];
         this.led = Object.assign(this.newLedger(), this.led);
-        this.endless = !!o.endless; if (o.lotsV === 2 && !this.blds.length) this._lots = o.lots; else for (const q of o.lots || []) { if (o.lotsV === 2 && this.blds[q.i]) this.blds[q.i].own = { paid: q.paid, day: q.day }; else this.money += q.paid; }   // lots from before buildings could be picked one by one are refunded
+        this.endless = !!o.endless; if (o.lotsV === 3 && !this.all.length) this._lots = o.lots; else for (const q of o.lots || []) { const d = o.lotsV === 3 ? this.all[q.i] : null; if (d && d.buy) d.own = { paid: q.paid, day: q.day }; else this.money += q.paid; }   // older saves counted property differently: refunded
         this.reqs = (o.reqs || []).map(q => Object.assign({}, q, { from: this.demand[q.from], to: this.demand[q.to] })).filter(q => q.from && q.to);
         const keep = this.gov.notices.slice(); this.strike = !!o.strike; this.startDay(); this.gov.notices = keep;      // weather and festival of the saved day, without repeating its notices
         this.assignDemand(); this.rebuildPairs();
