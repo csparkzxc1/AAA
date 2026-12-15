@@ -287,7 +287,7 @@ Promise.all(['projection', 'roads', 'demand'].map(n => fetch(CONF.base + 'data/'
   sim = new BusSim.Sim(roads, demand, proj);
   window.sim = sim;
   tiles = proj.tiles.levels.map(() => new Map());
-  loadOcclusion(); loadMini();
+  loadOcclusion(); loadMini(); loadBuildings();
   // the whole map at its coarsest level, so the first view is never blank
   const far = proj.tiles.levels.length - 1, FL = proj.tiles.levels[far]; let left = FL.nx * FL.ny; boot.total = 4 + left;
   const one = () => { boot.step('지도 그림 불러오는 중…'); if (--left === 0) setTimeout(() => boot.step('건물 높이 불러오는 중…'), 0); };
@@ -630,7 +630,20 @@ function drawMini() {
 }
 
 // ---- occlusion by buildings (depth mask exported by the renderer)
-let occ = null;
+let occ = null, bmap = null;
+/** which buyable building is drawn at each pixel (half resolution), so a tap can pick one building */
+function loadBuildings() {
+  if (!proj.buildings) return;
+  fetch(CONF.base + 'data/buildings.json').then(r => r.json()).then(j => {
+    sim.setBuildings(j); if (window.pendingLots) { pendingLots(); pendingLots = null; }
+    const im = new Image();
+    im.onload = () => { const c = document.createElement('canvas'); c.width = j.w; c.height = j.h; const q = c.getContext('2d', { willReadFrequently: true }); q.drawImage(im, 0, 0);
+      const d = q.getImageData(0, 0, j.w, j.h).data, id = new Uint16Array(j.w * j.h); for (let i = 0, k = 0; i < id.length; i++, k += 4) id[i] = d[k] << 8 | d[k + 1];
+      bmap = { w: j.w, h: j.h, s: j.scale, id }; c.width = c.height = 0; };
+    im.src = CONF.base + j.file;
+  }).catch(() => {});
+}
+function bldAt(x, y) { if (!bmap) return null; const i = x * bmap.s | 0, j = y * bmap.s | 0; if (i < 0 || j < 0 || i >= bmap.w || j >= bmap.h) return null; const v = bmap.id[j * bmap.w + i]; return v ? sim.blds[v - 1] : null; }
 function loadOcclusion() {
   const o = proj.occlusion; if (!o) return;
   const im = new Image();
@@ -995,26 +1008,25 @@ const lookAt = (x, y) => { cam.x = x - W / 2 / cam.z; cam.y = y - H / 2 / cam.z;
 /** the pixels of the buildings standing on a lot, cut out of the occlusion map as a gold stencil (cached per lot) */
 function lotMask(d) {
   if (d._m !== undefined) return d._m;
-  if (!occ) return null;
-  const S = occ.s, rx = 50 / sim.mx, rf = 50 / sim.my, x0 = Math.max(0, (d.x - rx) * S | 0), x1 = Math.min(occ.w, Math.ceil((d.x + rx) * S));
-  const y1 = Math.min(occ.h, Math.ceil((d.y + rx * proj.ky) * S)), y0 = Math.max(0, y1 - Math.ceil(420 * S)), w = x1 - x0, h = y1 - y0;
-  if (w < 2 || h < 2) return d._m = null;
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), im = g.createImageData(w, h); let n = 0, top = h;
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const z = occ.z[(y0 + j) * occ.w + x0 + i];
-    if (z && Math.abs(z - 1 - d.fy) <= rf) { const k = (j * w + i) * 4; im.data[k] = 255; im.data[k + 1] = 214; im.data[k + 2] = 64; im.data[k + 3] = 255; n++; if (j < top) top = j; } }
-  if (n < 12) return d._m = null;
-  g.putImageData(im, 0, 0);
-  return d._m = { c, x: x0 / S, y: y0 / S, w: w / S, h: h / S, top: (y0 + top) / S };
+  if (!bmap) return null;
+  const S = bmap.s, v = d.i + 1, x0 = Math.max(0, (d.x - 260) * S | 0), x1 = Math.min(bmap.w, Math.ceil((d.x + 260) * S)), y0 = Math.max(0, (d.y - 620) * S | 0), y1 = Math.min(bmap.h, Math.ceil((d.y + 160) * S));
+  let a = x1, b = x0, t = y1, e = y0, n = 0;
+  for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) if (bmap.id[j * bmap.w + i] === v) { n++; if (i < a) a = i; if (i > b) b = i; if (j < t) t = j; if (j > e) e = j; }
+  if (n < 6) return d._m = null;
+  const w = b - a + 1, h = e - t + 1, c = document.createElement('canvas'); c.width = w; c.height = h; const q = c.getContext('2d'), im = q.createImageData(w, h);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (bmap.id[(t + j) * bmap.w + a + i] === v) { const k = (j * w + i) * 4; im.data[k] = 255; im.data[k + 1] = 214; im.data[k + 2] = 64; im.data[k + 3] = 255; }
+  q.putImageData(im, 0, 0);
+  return d._m = { c, x: a / S, y: t / S, w: w / S, h: h / S, top: t / S, cx: (a + b + 1) / 2 / S };
 }
 const lotFx = [];      // purchase / sale animations: { d, t0, sell }
 function lotEffect(d, sell) { lotFx.push({ d, t0: performance.now(), sell }); }
 function drawLotGlow(px, vis) {
   const now = performance.now(); ctx.imageSmoothingEnabled = false;
-  for (const d of sim.demand) { if (!d.own || !vis(d.x, d.y, 200)) continue; const m = lotMask(d); if (!m) continue;      // what the company owns keeps a faint gold sheen
+  for (const d of sim.blds) { if (!d.own || !vis(d.x, d.y, 300)) continue; const m = lotMask(d); if (!m) continue;      // what the company owns keeps a faint gold sheen
     ctx.globalAlpha = 0.16 + 0.06 * Math.sin(now / 700 + d.x); ctx.drawImage(m.c, m.x, m.y, m.w, m.h); }
   for (let i = lotFx.length - 1; i >= 0; i--) { const f = lotFx[i], t = (now - f.t0) / 1000, d = f.d, m = lotMask(d);
     if (t > 2.2) { lotFx.splice(i, 1); continue; }
-    const topY = m ? m.top : d.y - 30 * px, botY = m ? m.y + m.h : d.y;
+    const topY = m ? m.top : d.y - 30 * px, botY = m ? m.y + m.h : d.y, cx = m ? m.cx : d.x;
     if (f.sell) {                                             // sale: the sheen drains out of the building, top to bottom
       if (m) { const p = Math.min(1, t / 1.0), y = topY + (botY - topY) * p; ctx.save(); ctx.beginPath(); ctx.rect(m.x, y, m.w, botY - y); ctx.clip(); ctx.globalAlpha = 0.55 * (1 - p); ctx.drawImage(m.c, m.x, m.y, m.w, m.h); ctx.restore(); }
     } else {
@@ -1024,30 +1036,30 @@ function drawLotGlow(px, vis) {
         ctx.restore();
         if (t < 0.9) { ctx.globalAlpha = 0.9; ctx.fillStyle = '#fff6c0'; ctx.fillRect(m.x, y - px, m.w, 2 * px); } }
       ctx.globalAlpha = Math.max(0, 1 - t / 1.2); ctx.strokeStyle = '#f4d840'; ctx.lineWidth = 3 * px;                                 // a ring spreading on the ground
-      const r = (20 + t * 90) * px; ctx.beginPath(); ctx.ellipse(d.x, d.y, r, r * proj.ky, 0, 0, 7); ctx.stroke();
-      for (let k = 0; k < 14; k++) { const a = k * 2.4 + d.x, tt = t - 0.7 - (k % 5) * 0.08; if (tt < 0 || tt > 0.9) continue;                   // sparks off the roof
-        const sx = d.x + Math.cos(a) * (10 + tt * 60) * px, sy = topY - tt * 70 * px + tt * tt * 60 * px + Math.sin(a) * 8 * px, q = (3 - tt * 2.5) * px;
+      const r = (20 + t * 90) * px; ctx.beginPath(); ctx.ellipse(cx, botY, r, r * proj.ky, 0, 0, 7); ctx.stroke();
+      for (let k = 0; k < 14; k++) { const a = k * 2.4 + cx, tt = t - 0.7 - (k % 5) * 0.08; if (tt < 0 || tt > 0.9) continue;                   // sparks off the roof
+        const sx = cx + Math.cos(a) * (10 + tt * 60) * px, sy = topY - tt * 70 * px + tt * tt * 60 * px + Math.sin(a) * 8 * px, q = (3 - tt * 2.5) * px;
         ctx.globalAlpha = 1 - tt / 0.9; ctx.fillStyle = k % 3 ? '#f4d840' : '#fff'; ctx.fillRect(sx - q / 2, sy - q / 2, q, q); }
       if (t > 0.5) { const tt = Math.min(1, (t - 0.5) / 0.45), b = tt < 1 ? 0 : Math.abs(Math.sin((t - 0.95) * 9)) * 6 * px * Math.max(0, 1 - (t - 0.95) / 0.8);   // the company flag drops onto the roof and bounces
         const fy = topY - 60 * px * (1 - tt) * (1 - tt) - b; ctx.globalAlpha = Math.min(1, tt * 2);
-        ctx.fillStyle = '#15151c'; ctx.fillRect(d.x - px, fy - 18 * px, 2 * px, 18 * px); ctx.fillStyle = '#f4d840'; ctx.fillRect(d.x + px, fy - 18 * px, 11 * px, 7 * px); ctx.strokeStyle = '#15151c'; ctx.lineWidth = px; ctx.strokeRect(d.x + px, fy - 18 * px, 11 * px, 7 * px); }
+        ctx.fillStyle = '#15151c'; ctx.fillRect(cx - px, fy - 18 * px, 2 * px, 18 * px); ctx.fillStyle = '#f4d840'; ctx.fillRect(cx + px, fy - 18 * px, 11 * px, 7 * px); ctx.strokeStyle = '#15151c'; ctx.lineWidth = px; ctx.strokeRect(cx + px, fy - 18 * px, 11 * px, 7 * px); }
     }
     const a = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 1.2) / 1.0); ctx.globalAlpha = Math.min(1, a);                                          // the label floats up
     ctx.font = `bold ${14 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3.5 * px; ctx.strokeStyle = '#15151c'; const ty = topY - (26 + t * 16) * px, tx = f.sell ? '매각' : '매입 완료!';
-    ctx.strokeText(tx, d.x, ty); ctx.fillStyle = f.sell ? '#fff' : '#f4d840'; ctx.fillText(tx, d.x, ty);
+    ctx.strokeText(tx, cx, ty); ctx.fillStyle = f.sell ? '#fff' : '#f4d840'; ctx.fillText(tx, cx, ty);
   }
   ctx.globalAlpha = 1;
 }
 function drawLots(px, vis) {
   drawLotGlow(px, vis);
-  const L = sel && sel.type === 'lots' ? sim.lotsOf(sel.stop) : null, per = 3, pg = L ? sel.page % Math.max(1, Math.ceil(L.length / per)) : 0;
-  const rx = 50 / sim.mx, ry = rx * proj.ky;
-  const cell = (d, fill, line) => { ctx.beginPath(); ctx.moveTo(d.x, d.y - ry); ctx.lineTo(d.x + rx, d.y); ctx.lineTo(d.x, d.y + ry); ctx.lineTo(d.x - rx, d.y); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = line; ctx.lineWidth = 1.5 * px; ctx.stroke(); };
-  if (L) L.forEach((d, i) => { if (!vis(d.x, d.y, 80)) return; const on = i >= pg * per && i < pg * per + per;
-    cell(d, d.own ? 'rgba(244,216,64,.45)' : on ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.10)', d.own ? '#f4d840' : on ? '#fff' : 'rgba(255,255,255,.4)');
-    if (on || d.own) { ctx.font = `bold ${12 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3 * px; ctx.strokeStyle = '#15151c'; ctx.strokeText(i + 1, d.x, d.y + 4 * px); ctx.fillStyle = d.own ? '#f4d840' : '#fff'; ctx.fillText(i + 1, d.x, d.y + 4 * px); } });
-  for (const d of sim.demand) { if (!d.own || !vis(d.x, d.y, 200) || lotFx.some(f => f.d === d && !f.sell)) continue;                      // my property: the company flag on its roof
-    const m = lotMask(d), y = m ? m.top : d.y;
+  const L = sel && sel.type === 'lots' ? sim.lotsOf(sel.stop) : null, per = 3, pg = L ? sel.page % Math.max(1, Math.ceil(L.length / per)) : 0, now = performance.now();
+  const lit = (d, a) => { const m = lotMask(d); if (!m) return null; ctx.imageSmoothingEnabled = false; ctx.globalAlpha = a; ctx.drawImage(m.c, m.x, m.y, m.w, m.h); ctx.globalAlpha = 1; return m; };
+  if (L) L.forEach((d, i) => { if (!vis(d.x, d.y, 300)) return; const on = i >= pg * per && i < pg * per + per; if (!on) return;      // the buildings on this page of the list light up, numbered on the roof
+    const m = lit(d, 0.4 + 0.15 * Math.sin(now / 250)), x = m ? m.cx : d.x, y = (m ? m.top : d.y) - 6 * px;
+    ctx.font = `bold ${14 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3.5 * px; ctx.strokeStyle = '#15151c'; ctx.strokeText(i + 1, x, y); ctx.fillStyle = d.own ? '#f4d840' : '#fff'; ctx.fillText(i + 1, x, y); });
+  if (sel && sel.type === 'bld' && !lotFx.some(f => f.d === sel.b)) lit(sel.b, sel.b.own ? 0.12 : 0.45 + 0.2 * Math.sin(now / 220));
+  for (const o of sim.blds) { if (!o.own || !vis(o.x, o.y, 300) || lotFx.some(f => f.d === o && !f.sell)) continue;                      // my property: the company flag on its roof
+    const m = lotMask(o), y = m ? m.top : o.y, d = { x: m ? m.cx : o.x };
     ctx.fillStyle = '#15151c'; ctx.fillRect(d.x - px, y - 16 * px, 2 * px, 16 * px); ctx.fillStyle = '#f4d840'; ctx.fillRect(d.x + px, y - 16 * px, 9 * px, 6 * px); ctx.strokeStyle = '#15151c'; ctx.lineWidth = px; ctx.strokeRect(d.x + px, y - 16 * px, 9 * px, 6 * px); }
 }
 function drawReqs(px, vis) {
@@ -1182,7 +1194,12 @@ function panelInfo() {
   } else if (sel.type === 'lots') { const s = sel.stop, L = sim.lotsOf(s), own = L.filter(d => d.own), heat = sim.lotHeat({ stop: s });
     h = `<b>🏢 주변 업무용 빌딩</b> ${L.length}곳 · 보유 ${own.length}곳` + (own.length ? ` · 임대료 하루 <b class="pos">₩${won(own.reduce((a, d) => a + sim.lotRent(d), 0))}</b>` : '') +
       `<br>이 정류장 어제 이용 ${(s.useY || 0).toLocaleString()}명 · 시세 <b>${Math.round(heat * 100)}%</b> <small>(이용객이 ${C.LOT.PAX}명에 가까울수록 최대 ${Math.round((1 + C.LOT.HEAT) * 100)}%까지 천천히 오릅니다)</small>` +
-      `<br><small>지도의 번호가 붙은 칸이 매물입니다(업무용 빌딩만, 아파트·주택 제외). 임대료는 시세의 ${C.LOT.RENT * 100}%/일, 팔 때는 시세의 ${C.LOT.SELL * 100}%를 받습니다.</small>`;
+      `<br><small>번호가 붙어 빛나는 건물이 매물입니다. 지도에서 건물을 직접 탭해 골라도 됩니다(업무용 빌딩만). 임대료는 시세의 ${C.LOT.RENT * 100}%/일, 팔 때는 시세의 ${C.LOT.SELL * 100}%를 받습니다.</small>`;
+  } else if (sel.type === 'bld') { const d = sel.b, v = sim.lotValue(d);
+    h = `<b>🏢 업무용 빌딩</b> · ${d.floors}층 · 연면적 ${Math.round(d.w0 * 1000).toLocaleString()}㎡` + (d.own ? ' · <b class="pos">보유 중</b>' : '') +
+      `<br>시세 <b>₩${won(v)}</b> · 임대료 하루 <b class="pos">₩${won(sim.lotRent(d))}</b>` + (d.own ? ` · 산 값 ₩${won(d.own.paid)}` : '') +
+      (d.stop ? `<br><small>가까운 내 정류장 어제 이용 ${(d.stop.useY || 0).toLocaleString()}명 · 시세 ${Math.round(sim.lotHeat(d) * 100)}% (이용객이 늘면 천천히 오릅니다). 팔 때는 시세의 ${C.LOT.SELL * 100}%를 받습니다.</small>`
+              : '<br><small>내 정류장 300m 안의 빌딩만 살 수 있습니다. 근처에 정류장을 먼저 지으세요.</small>');
   } else if (sel.type === 'stop') { const s = sel.stop;
     h = `<b>정류장</b> 주거 ${Math.round(s.R)} · 업무 ${Math.round(s.O)}${s.names.length ? ' · ' + s.names.join(', ') : ''}<br>대기 ${s.waiting}명 · ` +
       (s.lines.length ? s.lines.map(l => `<span style="color:${l.color}">●</span>${l.no}번`).join(' ') + (s.lines.length > 1 ? ' · <b class="pos">환승 정류장</b>' : '') : '<span class="neg">노선 없음 — 승객이 타지 못합니다</span>') +
@@ -1230,6 +1247,11 @@ function select(x) {
       else btn(`${n}. ${kind} 매입<br><small>₩${won(v)}</small>`, '', () => { const e = sim.buyLot(d); if (!e) lotEffect(d, false); toast(e || `업무용 빌딩을 샀습니다 · 임대료 하루 ₩${won(sim.lotRent(d))}`); saveGame(); select({ type: 'lots', stop: s, page: pg }); }); }
     if (pages > 1) btn(`다음 ▸<br><small>${pg + 1}/${pages}</small>`, '', () => select({ type: 'lots', stop: s, page: pg + 1, show: true }));
     btn('‹ 정류장', '', () => select({ type: 'stop', stop: s }));
+  } else if (sel.type === 'bld') { const d = sel.b, v = sim.lotValue(d);
+    if (d.own) twiceN(`매각<br><small>+₩${won(Math.round(v * C.LOT.SELL / 1e4) * 1e4)}</small>`, () => { const e = sim.sellLot(d); if (!e) lotEffect(d, true); toast(e || '빌딩을 팔았습니다'); saveGame(); select({ type: 'bld', b: d }); }).classList.add('go');
+    else if (d.stop) btn(`이 빌딩 매입<br><small>₩${won(v)}</small>`, 'go', () => { const e = sim.buyLot(d); if (!e) lotEffect(d, false); toast(e || `업무용 빌딩을 샀습니다 · 임대료 하루 ₩${won(sim.lotRent(d))}`); saveGame(); select({ type: 'bld', b: d }); });
+    if (d.stop) btn('주변 빌딩 목록', '', () => select({ type: 'lots', stop: d.stop, page: 0, show: true }));
+    btn('닫기', '', () => select(null));
   } else if (sel.type === 'stop') { const s = sel.stop;
     if (sim.lotsOf(s).length) btn(`주변 빌딩<br><small>${sim.lotsOf(s).filter(d => d.own).length}곳 보유</small>`, '', () => select({ type: 'lots', stop: s, page: 0, show: true }));
     twice(`정류장 삭제 (+₩${won(C.STOP_COST * C.REFUND)})`, () => { const e = sim.removeStop(s); select(null); toast(e || '정류장을 삭제했습니다'); });
@@ -1462,7 +1484,8 @@ function tap(sx, sy) {
     toast(err || `버스 투입 (이 노선 ${best.buses}대)`);
   } else {
     const s = stopAt(x, y, reach), q = s ? null : reqAt(x, y, reach), l = s || q ? null : lineAt(x, y, reach * 0.7);
-    select(s ? { type: 'stop', stop: s } : q ? { type: 'req', q } : l ? { type: 'line', line: l } : null);
+    const bd = s || q || l ? null : bldAt(x, y);
+    select(s ? { type: 'stop', stop: s } : q ? { type: 'req', q } : l ? { type: 'line', line: l } : bd ? { type: 'bld', b: bd } : null);
   }
 }
 

@@ -8,7 +8,7 @@
     BUS_SPEED: 110,        // metres per real second at 1x
     BUS_CAP: 40,
     // property: lots (100 m cells) beside your own stops can be bought; they pay rent and gain value as the stop gets busier
-    LOT: { BASE: 300000, PER_W: 40000, W_MAX: 150, HEAT: 1.0, PAX: 800, RISE: 0.2, RENT: 0.025, SELL: 0.85 },
+    LOT: { BASE: 200000, PER_W: 80000, W_MAX: 100, HEAT: 1.0, PAX: 800, RISE: 0.2, RENT: 0.025, SELL: 0.85 },
     AWAY_SEC: 6,           // seconds an express bus spends beyond the map edge before it comes back with commuters
     DWELL: 0.5,            // seconds a bus stands at a stop
     RADIUS: 300,           // stop catchment in metres
@@ -88,7 +88,7 @@
 
   class Sim {
     constructor(roads, demand, proj) {
-      this.C = C; this.proj = proj;
+      this.C = C; this.proj = proj; this.blds = [];
       const [mx, my] = proj.m_per_flat_px;
       this.mx = mx; this.my = my;
       // ---- road graph
@@ -147,6 +147,7 @@
       this.nextStop = 0; this.nextLine = 0; this.byId = new Map();
       this.reqs = []; this.reqN = 0; this.reqT = 40; this.reqTick = 0; this.reqDone = 0; this.mile = 0;
       for (const d of this.demand) { d.stop = null; d.own = null; }
+      for (const d of this.blds || []) { d.stop = null; d.own = null; }
       this.endless = false;
       this.pairs = [];
     }
@@ -324,14 +325,17 @@
     lotHeat(d) { return 1 + C.LOT.HEAT * ((d.stop && d.stop.heat) || 0); }                 // a stop's heat creeps towards how busy it was yesterday
     lotValue(d) { return Math.round((C.LOT.BASE + Math.min(d.w0, C.LOT.W_MAX) * C.LOT.PER_W) * this.lotHeat(d) / 1e4) * 1e4; }
     lotRent(d) { return Math.round(this.lotValue(d) * C.LOT.RENT / 1e3) * 1e3; }
-    lotsOf(stop) { return this.demand.filter(d => d.stop === stop && (d.t === 'o' || d.own)).sort((a, b) => b.w0 - a.w0); }
-    get lots() { return this.demand.filter(d => d.own); }
-    rentAll() { let r = 0; for (const d of this.demand) if (d.own) r += this.lotRent(d); return r; }
-    get worth() { let v = this.money; for (const d of this.demand) if (d.own) v += this.lotValue(d); for (const b of this.buses) v += this.T(b.line).cost * C.REFUND; return v; }
+    /** the buyable buildings, one by one (index = value in the building map - 1) */
+    setBuildings(j) { this.blds = j.list.map((r, i) => ({ i, t: 'o', x: r[0], y: r[1], fx: r[2], fy: r[3], w0: r[4], floors: r[5], vis: r[6], stop: null, own: null })); for (const q of this._lots || []) if (this.blds[q.i]) this.blds[q.i].own = { paid: q.paid, day: q.day }; this._lots = null;   // a save resumed before the list arrived
+      if (this.stops && this.stops.length) this.assignDemand(); }
+    lotsOf(stop) { return this.blds.filter(d => d.stop === stop && (d.vis || d.own)).sort((a, b) => b.w0 - a.w0); }
+    get lots() { return this.blds.filter(d => d.own); }
+    rentAll() { let r = 0; for (const d of this.blds) if (d.own) r += this.lotRent(d); return r; }
+    get worth() { let v = this.money; for (const d of this.blds) if (d.own) v += this.lotValue(d); for (const b of this.buses) v += this.T(b.line).cost * C.REFUND; return v; }
     buyLot(d) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       if (d.own) return '이미 보유한 부동산입니다';
-      if (d.t !== 'o') return '업무용 빌딩만 살 수 있습니다';
+      if (d.t !== 'o' || !this.blds.includes(d)) return '업무용 빌딩만 살 수 있습니다';
       if (!d.stop) return '내 정류장 300m 안의 빌딩만 살 수 있습니다';
       const v = this.lotValue(d); if (v > this.money) return '자금이 부족합니다';
       this.money -= v; this.dayCost += v; this.led.land += v; d.own = { paid: v, day: this.day };
@@ -576,7 +580,7 @@
         fare: this.fare, fareReq: this.fareReq, strike: this.strike, rs: this.rs, reqN: this.reqN, reqT: this.reqT, reqDone: this.reqDone, mile: this.mile,
         reqs: this.reqs.map(q => ({ id: q.id, from: this.demand.indexOf(q.from), to: this.demand.indexOf(q.to), dist: q.dist, due: q.due, reward: q.reward })), nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
         stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay, use: s.use || 0, useY: s.useY || 0, heat: s.heat || 0 })),
-        endless: !!this.endless, lots: this.demand.map((d, i) => d.own ? { i, paid: d.own.paid, day: d.own.day } : null).filter(Boolean),
+        endless: !!this.endless, lotsV: 2, lots: this._lots || this.blds.filter(d => d.own).map(d => ({ i: d.i, paid: d.own.paid, day: d.own.day })),
         lines: this.lines.map(lineOut),
         buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver })) };
     }
@@ -606,7 +610,7 @@
         }
         for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue', 'reqN', 'reqT', 'reqDone', 'mile']) if (o[k] !== undefined) this[k] = o[k];
         this.led = Object.assign(this.newLedger(), this.led);
-        this.endless = !!o.endless; for (const q of o.lots || []) if (this.demand[q.i]) this.demand[q.i].own = { paid: q.paid, day: q.day };
+        this.endless = !!o.endless; if (o.lotsV === 2 && !this.blds.length) this._lots = o.lots; else for (const q of o.lots || []) { if (o.lotsV === 2 && this.blds[q.i]) this.blds[q.i].own = { paid: q.paid, day: q.day }; else this.money += q.paid; }   // lots from before buildings could be picked one by one are refunded
         this.reqs = (o.reqs || []).map(q => Object.assign({}, q, { from: this.demand[q.from], to: this.demand[q.to] })).filter(q => q.from && q.to);
         const keep = this.gov.notices.slice(); this.strike = !!o.strike; this.startDay(); this.gov.notices = keep;      // weather and festival of the saved day, without repeating its notices
         this.assignDemand(); this.rebuildPairs();
@@ -628,6 +632,11 @@
         }
         d.stop = best;
         if (best) { if (d.t === 'r') best.R += d.w; else if (d.t === 'o') best.O += d.w; else if (d.t === 'g') { best.G += d.w; best.names.push(d.name); best.gate = d; } else { best.H += d.w; best.names.push(d.name); } }
+      }
+      for (const d of this.blds) {                       // every buyable building belongs to its nearest stop within reach
+        let best = null, bd = R2;
+        for (const s of this.stops) { const q = ((s.fx - d.fx) * this.mx) ** 2 + ((s.fy - d.fy) * this.my) ** 2; if (q < bd) { bd = q; best = s; } }
+        d.stop = best;
       }
       this.rebuildPairs();
     }

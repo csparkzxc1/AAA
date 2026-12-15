@@ -267,6 +267,49 @@ def occlusion(bdepth, box):
             "about": "R*256+G = flat row (+1) of the building covering this pixel; hidden if > the object's flat y. B = 255 on walls, 0 on roofs"}
 
 
+def buildings(blds, view, terr, box):
+    """Office / commercial buildings the player can buy one by one: a list (screen
+    position, floor area) plus a half-resolution PNG whose pixels say which of them
+    is drawn there (R * 256 + G = index + 1, 0 = none)."""
+    from . import buildings as B
+    bid = getattr(B.draw, "bid", None)
+    if bid is None:
+        return None
+    cand = []
+    for b in blds:
+        if "sprite" in b or "_pid" not in b or b["style"] in ("apt", "house", "canopy", "school", "church", "hanok", "stone", "brick"):
+            continue
+        if b.get("cat") in ("res", "edu", "pub"):
+            continue
+        floor = b["poly"].area * max(1.0, (b["h"] - b["min_h"]) / 3.3)
+        if floor >= 500:
+            cand.append((floor, b))
+    cand.sort(key=lambda t: -t[0])
+    cand = cand[:65000]
+    lut = np.zeros(int(bid.max()) + 2, np.uint16)
+    for n, (_, b) in enumerate(cand):
+        lut[b["_pid"]] = n + 1
+    half = bid[box[1]:box[3]:2, box[0]:box[2]:2]
+    ids = np.where(half >= 0, lut[np.maximum(half, 0)], 0).astype(np.uint16)
+    rgb = np.dstack([ids >> 8, ids & 255, np.zeros_like(ids)]).astype(np.uint8)
+    Image.fromarray(rgb, "RGB").save(GAME / "data" / "buildings.png", optimize=True)
+    xy = np.array([[b["poly"].centroid.x, b["poly"].centroid.y] for _, b in cand])
+    flat = view.ground(xy)
+    scr = _screen(view, terr, box, flat)
+    seen = np.zeros(len(cand) + 1, bool)
+    seen[np.unique(ids)] = True
+    rows = [[int(round(s[0])), int(round(s[1])), int(round(f[0])), int(round(f[1])), round(fl / 1000.0, 2),
+             max(1, int(round((b["h"] - b["min_h"]) / 3.3))), int(seen[n + 1])]
+            for n, ((fl, b), f, s) in enumerate(zip(cand, flat, scr))]
+    (GAME / "data" / "buildings.json").write_text(json.dumps(
+        {"about": "one row per buyable building, index = PNG value - 1: x, y screen px; fx, fy flat px; "
+                  "floor area in 1000 m2; floors; 1 if any of its pixels is visible",
+         "file": "data/buildings.png", "scale": 0.5, "w": int(ids.shape[1]), "h": int(ids.shape[0]), "list": rows},
+        separators=(",", ":")))
+    print(f"[export] buildings {len(rows)} buyable, {int(seen[1:].sum())} visible")
+    return len(rows)
+
+
 MINI_W = 720
 MINI_COLOURS = {"res": (210, 142, 5), "com": (226, 77, 139), "edu": (51, 140, 237), "pub": (152, 135, 239), "ind": (231, 102, 36), "etc": (142, 142, 154)}
 
@@ -299,6 +342,7 @@ def run(img, view, terr, box, highways, blds, bdepth=None):
     if bdepth is not None:
         proj["occlusion"] = occlusion(bdepth, box)
     proj["minimap"] = minimap(img, view, terr, box, blds)
+    proj["buildings"] = buildings(blds, view, terr, box)
     # self-check: the json-only projection must reproduce the renderer
     rng = np.random.default_rng(1)
     lon, lat = rng.uniform(LON0, LON1, 4000), rng.uniform(LAT0, LAT1, 4000)

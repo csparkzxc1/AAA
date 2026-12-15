@@ -367,6 +367,9 @@ class Painter:
         self.d = ImageDraw.Draw(self.img)
         self.dimg = Image.new("I", (scene.shape[1], scene.shape[0]), -1)
         self.dd = ImageDraw.Draw(self.dimg)
+        self.iimg = Image.new("I", (scene.shape[1], scene.shape[0]), -1)   # which building covers each pixel (for the game: tap a building)
+        self.idd = ImageDraw.Draw(self.iimg)
+        self.cur = -1
         self.wimg = Image.new("L", (scene.shape[1], scene.shape[0]), 0)    # 255 on wall pixels, 0 on roofs (for night lights)
         self.wd = ImageDraw.Draw(self.wimg)
         self.simg = Image.new("L", (scene.shape[1], scene.shape[0]), 0)    # 255 where a taller neighbour shades a roof
@@ -406,6 +409,7 @@ class Painter:
             k = 0 if lit[i] else 1
             d.polygon(quad, fill=P[col["wall"][k]])
             dd.polygon(quad, fill=depth)
+            self.idd.polygon(quad, fill=self.cur)
             wpx, hpx = abs(gx[j] - gx[i]), int(min(by[i] - ty[i], by[j] - ty[j]))
             self.wd.polygon(quad, fill=255 if hpx >= 5 and wpx >= 3 else 0)
             self.sd.polygon(quad, fill=0)
@@ -444,6 +448,7 @@ class Painter:
         roof = [(int(x), int(y)) for x, y in zip(gx, ty)]
         d.polygon(roof, fill=P[col["roof"]], outline=P[col["edge"]])
         dd.polygon(roof, fill=depth)
+        self.idd.polygon(roof, fill=self.cur)
         self.wd.polygon(roof, fill=0)
         self.sd.polygon(roof, fill=0)
         return zref, depth
@@ -565,6 +570,7 @@ class Painter:
         arr[hide] = scene[hide]
         self.bdepth = np.where(hide, -1, bd)      # per pixel: flat row of the building drawn there, -1 = none
         self.walls = (np.asarray(self.wimg) > 0) & ~hide
+        self.bid = np.where(hide, -1, np.asarray(self.iimg))
         return arr
 
 
@@ -577,12 +583,15 @@ def draw(scene, depth, blds, view, terr, textured, extra=()):
         polys = [b["poly"] for b in real]
         p.tree = (shapely.STRtree(polys), polys, np.array([b["h"] for b in real]))
     items = sorted(list(blds) + list(extra), key=lambda b: b["key"])
-    for b in items:
+    for n, b in enumerate(items):
         if "sprite" in b:
+            p.cur = -1
             b["sprite"](p, b)
         else:
+            p.cur = b["_pid"] = n
             p.building(b)
     out = p.finish(scene, depth)
     draw.building_depth = p.bdepth            # kept for the game export (occlusion mask)
     draw.walls = p.walls
+    draw.bid = p.bid
     return out
