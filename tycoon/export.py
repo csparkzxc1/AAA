@@ -373,7 +373,34 @@ def minimap(img, view, terr, box, blds):
     return {"file": "data/minimap.png", "scale": k, "w": im.width, "h": im.height, "counts": dict(n)}
 
 
-def run(img, view, terr, box, highways, blds, bdepth=None, landuse=None):
+def rail_lines(railways, view, terr, box):
+    """rail lines for the game's trains: merged polylines in screen px, each vertex flagged when it is in a tunnel"""
+    from shapely.ops import linemerge, unary_union
+    clip = view.bbox_poly
+    out = []
+    for kind in ("rail", "subway", "monorail"):
+        parts = [g.intersection(clip) for t, g, *_ in railways if t.get("railway") == kind and t.get("service") is None]
+        tun = [g.intersection(clip) for t, g, *_ in railways if t.get("railway") == kind and "_tunnel" in t]
+        lines = [ln for g in parts for ln in getattr(g, "geoms", [g]) if ln.geom_type == "LineString" and ln.length > 1]
+        if not lines:
+            continue
+        merged = linemerge(lines)
+        tz = unary_union(tun).buffer(2) if tun else None
+        for ln in getattr(merged, "geoms", [merged]):
+            if ln.length < 400:
+                continue
+            ln = ln.simplify(1.5)
+            c = np.asarray(ln.coords)[:, :2]
+            f = view.ground(c)
+            s = np.column_stack([_screen(view, terr, box, f), f[:, 1]])
+            t = [int(bool(tz is not None and tz.contains(shapely.Point(p)))) for p in c]
+            if not any(v == 0 for v in t):
+                continue      # entirely underground: nothing to see
+            out.append({"k": kind, "len": round(ln.length), "p": [int(round(v)) for v in s.ravel()], "t": t})
+    return {"about": "lines: k=rail|subway|monorail, len=metres, p=[screen_x, screen_y, flat_y, ...], t=1 where the vertex is in a tunnel", "lines": out}
+
+
+def run(img, view, terr, box, highways, blds, bdepth=None, landuse=None, railways=()):
     d = GAME / "data"
     d.mkdir(parents=True, exist_ok=True)
     proj = projection(view, terr, box, img.size)
@@ -393,6 +420,9 @@ def run(img, view, terr, box, highways, blds, bdepth=None, landuse=None):
     (d / "projection.json").write_text(dump(proj))
     (d / "roads.json").write_text(dump(roads))
     (d / "demand.json").write_text(dump(dem))
+    rl = rail_lines(railways, view, terr, box)
+    (d / "rails.json").write_text(dump(rl))
+    print(f"[export] rails: {len(rl['lines'])} lines, {sum(l['len'] for l in rl['lines']) / 1000:.0f} km")
     kinds = {k: sum(1 for p in dem["points"] if p["t"] == k) for k in "roh"}
     wsum = {k: round(sum(p["w"] for p in dem["points"] if p["t"] == k)) for k in "roh"}
     print(f"[export] projection self-check px: {proj['self_check_px']}  (fit residual {proj['ll2flat']['max_residual_px']:.3f})")

@@ -115,7 +115,7 @@ def render(stage=5, tag=None, export=False):
             (OUT / "landmarks.json").write_text(json.dumps(pos, indent=1))
         if export:
             from . import export as ex
-            ex.run(img, view, terr, box, highways, blds, buildings.draw.building_depth, landuse)
+            ex.run(img, view, terr, box, highways, blds, buildings.draw.building_depth, landuse, railways)
     path = OUT / f"{tag or NAMES[stage]}.png"
     img.save(path, optimize=False)
     log(f"saved {path}  {img.size[0]}x{img.size[1]}  colours={len(img.getcolors())}")

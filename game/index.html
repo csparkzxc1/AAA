@@ -313,7 +313,7 @@ Promise.all(['projection', 'roads', 'demand'].map(n => fetch(CONF.base + 'data/'
   sim = new BusSim.Sim(roads, demand, proj);
   window.sim = sim;
   tiles = proj.tiles.levels.map(() => new Map());
-  loadOcclusion(); loadMini(); loadBuildings();
+  loadOcclusion(); loadMini(); loadBuildings(); loadRails();
   // the whole map at its coarsest level, so the first view is never blank
   const far = proj.tiles.levels.length - 1, FL = proj.tiles.levels[far]; let left = FL.nx * FL.ny; boot.total = 4 + left;
   const one = () => { boot.step('지도 그림 불러오는 중…'); if (--left === 0) setTimeout(() => boot.step('건물 높이 불러오는 중…'), 0); };
@@ -851,6 +851,7 @@ function drawBus(b, k) {
 }
 
 function draw() {
+  window._lifeDt = lifeStep();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#15151c'; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, -cam.x * dpr * cam.z, -cam.y * dpr * cam.z);
@@ -903,6 +904,8 @@ function draw() {
   const selLine = sel && sel.type === 'line' ? sel.line : null;
   drawRailRoads(vis);
   drawRails();
+  drawTrains();
+  drawBoats();
   drawCars();
   drawPeds();
   drawNight(vx0, vy0, vx1, vy1, px);
@@ -974,6 +977,7 @@ function draw() {
   drawLabels(px, vis);
   drawReqs(px, vis);
   drawFest(px, vis);
+  drawSky(vis, px);
   drawWeather();
 }
 
@@ -1162,6 +1166,198 @@ function drawFest(px, vis) {
 
 /** rain streaks, snow flakes, heat haze: drawn over the map in screen pixels */
 const WX = { p: [], kind: '' };
+// ---------------------------------------------------------------- life in the sky and on the water (decoration only, no rules)
+const h1 = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+let WATER = null, WMASK = null, monster = null;
+const wrecked = new Map();   // building -> when the monster flattened it (only a picture: it is rebuilt overnight)
+function wreckMask(d) {      // the building's own outline, repainted as a charred ruin
+  if (d._w !== undefined) return d._w; const m = lotMask(d); if (!m) return d._w = null;
+  const c = document.createElement('canvas'); c.width = m.c.width; c.height = m.c.height; const g = c.getContext('2d'); g.drawImage(m.c, 0, 0);
+  const im = g.getImageData(0, 0, c.width, c.height), q = im.data, P = [[30, 28, 32], [46, 42, 44], [70, 64, 62], [96, 88, 82]];
+  for (let j = 0; j < c.height; j++) for (let i = 0; i < c.width; i++) { const k = (j * c.width + i) * 4; if (!q[k + 3]) continue; const n = h1(i * 5.3 + j * 9.7 + d.i), low = j / c.height;
+    if (n > 0.93 - low * 0.05 && low < 0.8) { q[k + 3] = 0; continue; }                                  // holes in the shell
+    const col = P[n < 0.35 ? 0 : n < 0.7 ? 1 : n < 0.9 || low < 0.6 ? 2 : 3]; q[k] = col[0]; q[k + 1] = col[1]; q[k + 2] = col[2]; }
+  g.putImageData(im, 0, 0); return d._w = { c, m };
+}
+function drawWrecks(vis, now) {
+  for (const [d, t0] of wrecked) { if (!vis(d.x, d.y, 400)) continue; const w = wreckMask(d); if (!w) continue; const m = w.m, age = now - t0;
+    ctx.imageSmoothingEnabled = false; ctx.globalAlpha = Math.min(1, age / 0.4); ctx.drawImage(w.c, m.x, m.y, m.w, m.h);
+    if (age < 1.6) { ctx.fillStyle = '#d6cdb6'; for (let i = 0; i < 10; i++) { const a = h1(d.i + i) * 6.28, r = age * (40 + 50 * h1(d.i * 3 + i)); ctx.globalAlpha = 0.8 * (1 - age / 1.6); ctx.fillRect(Math.round(m.cx + Math.cos(a) * r - 7), Math.round(d.y - 6 + Math.sin(a) * r * 0.4 - age * 18), 14, 10); } }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 3; i++) if (Math.floor(now * 6 + i * 2.3 + d.i) % 3 === 0) { ctx.fillStyle = i ? '#ff8a1e' : '#ffd34a'; ctx.fillRect(Math.round(m.cx + (h1(d.i * 7 + i) - 0.5) * m.w * 0.7), Math.round(d.y - 4 - h1(d.i + i * 5) * Math.min(40, m.h * 0.5)), 4, 4); }   // embers
+    if (age < 40) for (let i = 0; i < 4; i++) { const u = (now * 0.25 + i / 4 + h1(d.i)) % 1; ctx.globalAlpha = 0.45 * (1 - u) * Math.min(1, (40 - age) / 8); ctx.fillStyle = '#5a5a62'; const r = 8 + u * 14; ctx.fillRect(Math.round(m.cx + u * 30 + Math.sin(u * 6 + i) * 8 - r / 2), Math.round(m.top + m.h * 0.3 - u * 110), Math.round(r), Math.round(r * 0.8)); }
+    ctx.globalAlpha = 1; }
+}
+function makeWater() {   // glint points: blue pixels of the coarse tiles that are not buildings
+  WATER = []; const L = proj.tiles.levels[2], T = proj.tiles.tile; WMASK = { w: L.w, h: L.h, s: L.scale, a: new Uint8Array(L.w * L.h), n: 0, ready: 0 };
+  for (let ty = 0; ty < L.ny; ty++) for (let tx = 0; tx < L.nx; tx++) { const im = new Image();
+    im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+      const d = g.getImageData(0, 0, im.width, im.height).data;
+      for (let y = 2; y < im.height; y += 5) for (let x = 2 + (y % 2) * 2; x < im.width; x += 5) { const i = (y * im.width + x) * 4, r = d[i], gg = d[i + 1], b = d[i + 2];
+        if (b > 140 && b > r + 60 && b > gg + 28 && WATER.length < 9000) WATER.push({ x: (tx * T + x) / L.scale, y: (ty * T + y) / L.scale, p: Math.random() * 6.28 }); }
+      for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) { const i = (y * im.width + x) * 4, b = d[i + 2]; if (b > 120 && b > d[i] + 45 && b > d[i + 1] + 20) { const gx = tx * T + x, gy = ty * T + y; if (gx < WMASK.w && gy < WMASK.h) { WMASK.a[gy * WMASK.w + gx] = 1; WMASK.n++; } } }
+      WMASK.ready++;
+      c.width = c.height = 0; };
+    im.src = `${CONF.base}tiles/2/${tx}_${ty}.png`; }
+}
+/** the airliner and the monster are pictures in sprites/ (nose and face to the right); a dark silhouette of each is made for shadows */
+let SPR = null;
+function sprites() {
+  if (SPR) return SPR.air && SPR.mon ? SPR : null;
+  SPR = {};
+  for (const [k, f] of [['air', 'plane'], ['mon', 'monster']]) { const im = new Image(); im.onload = () => { const sh = document.createElement('canvas'); sh.width = im.width; sh.height = im.height; const g = sh.getContext('2d');
+      g.drawImage(im, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#0c1220'; g.fillRect(0, 0, im.width, im.height); SPR[k] = { c: im, s: sh, w: im.width, h: im.height }; }; im.src = 'sprites/' + f + '.png'; }
+  return null;
+}
+function drawSky(vis, px) {
+  const now = performance.now() / 1000, Wd = proj.image[0], Hd = proj.image[1], wx = sim.weather, N = nightOf(sim.hour), day = 1 - N.dark, wet = wx === 'rain' || wx === 'snow';
+  if (!WATER) makeWater();
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+  // ripples on the water
+  if (day > 0.15 && cam.z >= 0.3) { ctx.fillStyle = '#eaf6ff'; const s = 3;
+    for (const p of WATER) { if (!vis(p.x, p.y, 4)) continue; if (p.b === undefined) { if (!bmap) continue; p.b = bldAt(p.x, p.y) ? 1 : 0; } if (p.b) continue;
+      const a = Math.sin(now * 1.6 + p.p + p.x * 0.01); if (a < 0.35) continue; ctx.globalAlpha = Math.min(1, (a - 0.35) * 2.2) * day; ctx.fillRect(Math.round(p.x + Math.sin(now * 0.7 + p.p) * 5), p.y, s * 3, s); }
+    ctx.globalAlpha = 1; }
+  // festival balloons
+  if (sim.fest && day > 0.2 && vis(sim.fest.x, sim.fest.y, 500)) { for (let k = 0; k < 14; k++) { const u = (now * 0.12 + h1(k + 3)) % 1, x = sim.fest.x + (h1(k * 3 + 1) - 0.5) * 220 + Math.sin(now + k) * 10 + u * 60, y = sim.fest.y - u * 420;
+      ctx.globalAlpha = 1 - u * u; ctx.fillStyle = ['#ff3b30', '#f4d840', '#3474c8', '#ff7ad1', '#7ec454'][k % 5]; ctx.fillRect(x - 5, y - 7, 10, 12); ctx.fillStyle = '#15151c'; ctx.fillRect(x - 1, y + 5, 2, 8); } ctx.globalAlpha = 1; }
+  drawWrecks(vis, now);
+  // a visiting monster (tap the clock five times) flattens what it walks through
+  if (monster) { const u = (now - monster.t) / 40; if (u > 1) { if (monster.n) toast(`🏚️ 괴수가 건물 <b>${monster.n}채</b>를 부수고 떠났습니다.<br><small>내일 아침이면 복구됩니다 · 운행에는 영향이 없습니다</small>`, 5000); monster = null; } else {
+      { const mx = monster.x0 + (monster.x1 - monster.x0) * u; for (const d of sim.all) if (Math.abs(d.x - mx) < 120 && Math.abs(d.y - monster.y) < 60 && !wrecked.has(d)) { wrecked.set(d, now); monster.n++; } } const S = sprites(), fr = Math.floor(now * 2.4) % 2, m = S && S.mon, k = 3, x = monster.x0 + (monster.x1 - monster.x0) * u, y = monster.y - (fr ? 6 : 0);
+      ctx.fillStyle = 'rgba(16,24,40,.3)'; ctx.beginPath(); ctx.ellipse(x - 30, monster.y - 8, 230, 46, 0, 0, 7); ctx.fill();
+      ctx.imageSmoothingEnabled = false; if (m) ctx.drawImage(m.c, Math.round(x - m.w * k / 2), Math.round(y - m.h * k), m.w * k, m.h * k);
+      if (!fr) { ctx.fillStyle = 'rgba(214,206,186,.7)'; for (let i = 0; i < 6; i++) ctx.fillRect(Math.round(x + 130 + (h1(i + Math.floor(now * 2.4)) - 0.5) * 170), Math.round(monster.y - 10 - h1(i * 3 + 1) * 26), 12, 8); } } }
+  drawFireworks(window._lifeDt || 0, now, N.dark);
+  // clouds and their shadows
+  const nC = wx === 'clear' ? 4 : wx === 'cloud' ? 9 : wx === 'heat' ? 1 : 0;
+  for (let i = 0; i < nC; i++) { const sp = 9 + 8 * h1(i + 1), span = Wd + 1400, x = (((i / nC + h1(i + 7) * 0.08) * span + now * sp) % span) - 700, y = (0.22 + 0.56 * ((i * 0.381 + h1(i + 13) * 0.15) % 1)) * Hd - ((x + 700) / span - 0.5) * Hd * 0.12, sc = 1 + h1(i + 21) * 0.9;
+    if (!vis(x, y, 800)) continue;
+    for (const [dy, col, a] of [[0, '#101828', 0.17 * day], [-300, '#ffffff', mode ? 0 : 0.42 * day + 0.06]]) { if (a <= 0) continue; ctx.fillStyle = col; ctx.globalAlpha = a; ctx.beginPath();
+      for (let k = 0; k < 6; k++) { const w = (90 + 70 * h1(i * 9 + k)) * sc, hh = (34 + 22 * h1(i * 5 + k + 3)) * sc, ox = (k - 2.5) * 46 * sc, oy = (h1(i * 3 + k) - 0.5) * 30 * sc;
+        ctx.rect(Math.round((x + ox - w / 2) / 4) * 4, Math.round((y + dy * sc + oy - hh / 2) / 4) * 4, Math.round(w / 4) * 4, Math.round(hh / 4) * 4); }
+      ctx.fill(); } }
+  ctx.globalAlpha = 1;
+  // hot-air balloons on clear days
+  if (wx === 'clear' && day > 0.5) for (let j = 0; j < 2; j++) { const span = Wd + 600, x = ((h1(j + 40 + sim.day) * span + now * 6) % span) - 300, y = (0.25 + 0.5 * h1(j + 50 + sim.day)) * Hd + Math.sin(now * 0.5 + j) * 14; if (!vis(x, y, 400)) continue;
+    const cols = [['#ff3b30', '#f4d840'], ['#3474c8', '#ffffff']][j], s = 5, rows = [6, 10, 12, 12, 12, 10, 8, 6, 4];
+    ctx.fillStyle = 'rgba(16,24,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 70, y + 360, 36, 14, 0, 0, 7); ctx.fill();
+    rows.forEach((w, r) => { for (let c = 0; c < w; c += 2) { ctx.fillStyle = cols[((c + 12 - w) >> 2) % 2 ? 1 : 0]; ctx.fillRect(x + (c - w / 2) * s, y + r * s, 2 * s, s); } });
+    ctx.fillStyle = '#15151c'; ctx.fillRect(x - 2 * s, y + 9 * s, 1, 3 * s); ctx.fillRect(x + 2 * s - 1, y + 9 * s, 1, 3 * s); ctx.fillStyle = '#8a5a2a'; ctx.fillRect(x - 2 * s, y + 12 * s, 4 * s, 3 * s); }
+  // flocks of birds
+  if (day > 0.4 && !wet) for (let j = 0; j < 3; j++) { const P = 80 + j * 23, c = Math.floor((now + j * 31) / P), u = ((now + j * 31) % P) / P, dir = h1(c * 3 + j) < 0.5 ? 1 : -1;
+    const x = dir > 0 ? -300 + u * (Wd + 600) : Wd + 300 - u * (Wd + 600), y = (0.28 + 0.5 * h1(c * 7 + j * 5)) * Hd + Math.sin(u * 9 + j) * 120 - (u - 0.5) * 300;
+    if (!vis(x, y, 400)) continue; const s = 3, white = h1(c + j * 11) < 0.4;
+    for (let k = 0; k < 7; k++) { const row = (k + 1) >> 1, side = k % 2 ? 1 : -1, bx = Math.round(x - dir * row * 26), by = Math.round(y + side * row * 16 + Math.sin(now * 3 + k) * 3), wy = Math.floor(now * 5 + k * 0.7) % 2 ? -s : s;
+      ctx.fillStyle = 'rgba(16,24,40,.22)'; ctx.fillRect(bx - 2 * s, by + 150, 5 * s, s);
+      ctx.fillStyle = white ? '#ffffff' : '#15151c'; ctx.fillRect(bx - s / 2, by, s, s); ctx.fillRect(bx - 2.5 * s, by + wy, 2 * s, s); ctx.fillRect(bx + 0.5 * s, by + wy, 2 * s, s); } }
+  // airliners at three heights: the high ones are small, slow across the screen and cast a faint shadow far away
+  if (sprites()) for (const [P, T, k, sh, off] of [[75, 24, 1.15, 0.2, 0], [58, 40, 0.7, 0.12, 21], [47, 62, 0.4, 0.06, 9]]) { const t = now + off, c = Math.floor(t / P), u = (t % P) / T; if (u >= 1) continue;
+    const dir = h1(c * 5 + 2 + k) < 0.5 ? 1 : -1, x = dir > 0 ? -900 + u * (Wd + 1800) : Wd + 900 - u * (Wd + 1800), y = (0.3 + 0.45 * h1(c * 9 + 4 + k)) * Hd - (u - 0.5) * 500;
+    if (!vis(x, y, 1700)) continue;
+    const A = sprites().air, put = (img, ox, oy, a) => { ctx.globalAlpha = a; ctx.save(); ctx.translate(Math.round(x + ox), Math.round(y + oy)); if (dir < 0) ctx.scale(-1, 1); ctx.drawImage(img, -A.w * k / 2, -A.h * k / 2, A.w * k, A.h * k); ctx.restore(); };
+    ctx.imageSmoothingEnabled = false;
+    if (day > 0.2 && !wet) for (const oy of [-30, 26.5]) for (let q = 0; q < 10; q++) { const a0 = x - dir * (48 + q * 40) * k; ctx.globalAlpha = 0.45 * (1 - q / 10) * day; ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.min(a0, a0 - dir * 40 * k), y + (oy - 1.5) * k, 40 * k, Math.max(2, 3 * k)); }
+    if (day > 0.2) put(A.s, 60 + 130 / k, 170 + 350 / k, sh * day);
+    put(A.c, 0, 0, 1);
+    if (N.dark > 0.3) { put(A.s, 0, 0, N.dark * 0.45); ctx.globalAlpha = 1; const L = Math.max(4, 5 * k);
+      if (Math.floor(now * 2) % 2) { ctx.fillStyle = '#ff3b30'; ctx.fillRect(x - dir * 58 * k - L / 2, y - 60 * k, L, L); ctx.fillStyle = '#5bff7a'; ctx.fillRect(x - dir * 65 * k - L / 2, y + 54 * k, L, L); ctx.fillStyle = '#ffffff'; ctx.fillRect(x - dir * 93 * k - L / 2, y - 35 * k, L, L); } }
+    ctx.globalAlpha = 1; }
+  // sunbeams on a clear day
+  if (wx === 'clear' && day > 0.6) { ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#ffeca8'; ctx.globalAlpha = 0.055 * day;
+    for (let i = 0; i < 3; i++) { const x = ((now * 14 + i * W * 0.55) % (W * 1.65)) - W * 0.1; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + W * 0.2, 0); ctx.lineTo(x + W * 0.2 - H * 0.45, H); ctx.lineTo(x - H * 0.45, H); ctx.fill(); }
+    ctx.restore(); }
+  ctx.globalAlpha = 1;
+}
+{ let n = 0, t0 = 0; $('clock').parentElement.addEventListener('click', () => { const t = performance.now(); n = t - t0 < 600 ? n + 1 : 1; t0 = t;
+    if (n >= 5 && sim && !monster) { n = 0; const y = cam.y + H / cam.z * 0.6; monster = { t: t / 1000, x0: cam.x - 300, x1: cam.x + W / cam.z + 300, y, n: 0 }; toast('🦖 <b>괴수 출현!</b><br>구경만 하고 지나갑니다.', 3500); } }); }
+// ---------------------------------------------------------------- trains on the real rail lines, boats on the water, fireworks over festivals (decoration only)
+let RAILS = null, trains = [], boats = null, fw = [], fwT = 0, lifeT = 0;
+function loadRails() {
+  fetch(CONF.base + 'data/rails.json').then(r => r.json()).then(j => {
+    RAILS = j.lines.map(l => { const P = []; let d = 0; for (let i = 0; i < l.p.length; i += 3) { const x = l.p[i], y = l.p[i + 1]; if (P.length) d += Math.hypot(x - P[P.length - 1].x, y - P[P.length - 1].y); P.push({ x, y, fy: l.p[i + 2], d, t: l.t[i / 3] }); } return { k: l.k, P, L: d }; }).filter(r => r.L > 120);
+    trains = []; let n = 0;
+    for (const r of RAILS) { const m = Math.max(1, Math.min(3, Math.round(r.L / 1700))); for (let i = 0; i < m; i++, n++) {
+      const kind = r.k === 'subway' ? 'metro' : r.k === 'monorail' ? 'mono' : h1(n * 3.7) < 0.45 ? 'express' : 'commuter';
+      const cars = { express: 8, commuter: 6, metro: 6, mono: 3 }[kind], len = cars * 26;
+      trains.push({ r, kind, cars, len, d: len + h1(n) * Math.max(1, r.L - len), dir: h1(n * 5.1) < 0.5 ? 1 : -1, v: { express: 75, commuter: 55, metro: 50, mono: 35 }[kind], wait: 0 }); } }
+  }).catch(() => { RAILS = []; });
+}
+function railAt(r, d) {   // point at distance d along a rail line (binary search)
+  const P = r.P; let lo = 0, hi = P.length - 1; if (d <= 0) return P[0]; if (d >= r.L) return P[hi];
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].d < d) lo = m; else hi = m; }
+  const a = P[lo], b = P[hi], f = (d - a.d) / ((b.d - a.d) || 1); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, fy: a.fy + (b.fy - a.fy) * f, t: a.t && b.t ? 1 : a.t || b.t ? (f < 0.5 ? a.t : b.t) : 0 };
+}
+const TRAIN = { express: { body: '#f2f4f6', low: '#c8ccd4', band: '#2e5fae', nose: '#c8323a' }, commuter: { body: '#d9dde3', low: '#a9b0ba', band: '#2f8fd8', nose: '#2f8fd8' },
+  metro: { body: '#cfd4da', low: '#9aa2ad', band: '#3cab4c', nose: '#3cab4c' }, mono: { body: '#f6f6f2', low: '#c9c9bf', band: '#e07a26', nose: '#e07a26' } };
+function lifeStep() { const t = performance.now() / 1000, dt = Math.min(0.1, t - (lifeT || t)); lifeT = t; return dt; }
+function drawTrains() {
+  if (!RAILS || cam.z < 0.22) return;
+  const dt = window._lifeDt || 0, now = performance.now() / 1000, dark = nightOf(sim.hour).dark, vx0 = cam.x - 400, vy0 = cam.y - 400, vx1 = cam.x + W / cam.z + 400, vy1 = cam.y + H / cam.z + 400;
+  ctx.imageSmoothingEnabled = false;
+  for (const tr of trains) {
+    if (tr.wait > 0) tr.wait -= dt; else { tr.d += tr.dir * tr.v * dt * speed; if (tr.d > tr.r.L) { tr.d = tr.r.L; tr.dir = -1; tr.wait = 4 + h1(tr.len + now) * 6; } else if (tr.d < 0) { tr.d = 0; tr.dir = 1; tr.wait = 4 + h1(tr.len - now) * 6; } }
+    const head = railAt(tr.r, tr.d); if (head.x < vx0 || head.x > vx1 || head.y < vy0 || head.y > vy1) continue;
+    const C = TRAIN[tr.kind], pts = [];
+    for (let s = 0; s <= tr.len; s += 2) { const q = railAt(tr.r, tr.d - tr.dir * s); if (q.t || hidden(q.x, q.y - 2, q.fy)) { pts.push(null); continue; } const ci = Math.floor(s / 26), w = s - ci * 26; pts.push({ x: Math.round(q.x), y: Math.round(q.y), gap: w > 24, nose: s < 6 || s > tr.len - 6, s }); }
+    for (const p of pts) if (p) { ctx.fillStyle = '#1b1f27'; ctx.fillRect(p.x - 4, p.y - 8, 8, 9); }            // outline
+    for (const p of pts) if (p && !p.gap) { ctx.fillStyle = C.low; ctx.fillRect(p.x - 3, p.y - 3, 6, 3); ctx.fillStyle = C.body; ctx.fillRect(p.x - 3, p.y - 7, 6, 4); }
+    for (const p of pts) if (p && !p.gap) { const lit = dark > 0.4 && (p.s >> 2) % 2 === 0; ctx.fillStyle = p.nose ? C.nose : lit ? '#ffe38a' : (p.s >> 2) % 3 ? C.band : '#24324a'; ctx.fillRect(p.x - 3, p.y - 5, 6, 2); }
+    if (dark > 0.4 && pts[0]) { ctx.globalAlpha = 0.5 * dark; ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y - 3, 14, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+  }
+}
+// boats wander over the water, turning away from the shore; what floats depends on the city
+const BOAT_SET = { songdo: ['cargo', 'cargo', 'ferry', 'yacht', 'yacht'], junggu: ['ferry', 'yacht', 'yacht'], gyeongju: ['swan', 'swan', 'swan', 'swan'], sejong: ['ferry', 'yacht', 'swan', 'swan'], dongtan: ['swan', 'swan', 'yacht'], geomdan: ['yacht', 'swan', 'ferry'] };
+const BOAT = { cargo: { L: 70, w: 9, v: 7, hull: '#7a2a24', deck: '#3d4a58' }, ferry: { L: 40, w: 8, v: 10, hull: '#f4f4f6', deck: '#2e5fae' }, yacht: { L: 18, w: 5, v: 14, hull: '#f4f4f6', deck: '#c8a86a' }, swan: { L: 7, w: 5, v: 5, hull: '#f8f8f8', deck: '#f4a52a' } };
+const wet = (x, y) => { if (!WMASK) return false; const i = x * WMASK.s | 0, j = y * WMASK.s | 0; return i >= 0 && j >= 0 && i < WMASK.w && j < WMASK.h && WMASK.a[j * WMASK.w + i] === 1; };
+const openWater = (x, y, r) => { for (let a = 0; a < 6.28; a += 0.8) if (!wet(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.6)) return false; return wet(x, y) && !bldAt(x, y); };
+function makeBoats() {
+  const L = proj.tiles.levels[2]; if (!WMASK || WMASK.ready < L.nx * L.ny || !bmap) return null;
+  const set = BOAT_SET[CITY] || ['yacht', 'swan'], n = Math.min(14, Math.round(WMASK.n / 2600)), out = [];
+  for (let k = 0; k < n * 30 && out.length < n; k++) { const p = WATER[(h1(k * 7.7) * WATER.length) | 0]; if (!p) break; const kind = set[out.length % set.length], b = BOAT[kind];
+    if (!openWater(p.x, p.y, b.L * 1.2 + 20) || out.some(o => Math.hypot(o.x - p.x, o.y - p.y) < 260)) continue; out.push({ kind, x: p.x, y: p.y, a: h1(k) * 6.28, wake: [], t: 0 }); }
+  return out;
+}
+function drawBoats() {
+  if (!boats) { boats = makeBoats(); if (!boats) return; }
+  if (cam.z < 0.22) return;
+  const dt = window._lifeDt || 0, dark = nightOf(sim.hour).dark, vx0 = cam.x - 200, vy0 = cam.y - 200, vx1 = cam.x + W / cam.z + 200, vy1 = cam.y + H / cam.z + 200;
+  for (const b of boats) {
+    const B = BOAT[b.kind], step = B.v * dt * speed, ahead = B.L * 0.6 + 16, ok = a => { const c = Math.cos(a), s = Math.sin(a) * 0.6; return wet(b.x + c * ahead, b.y + s * ahead) && wet(b.x + c * (ahead * 0.5) - s * B.w, b.y + s * (ahead * 0.5) + c * B.w) && !bldAt(b.x + c * ahead, b.y + s * ahead); };
+    if (!ok(b.a)) { for (const da of [0.3, -0.3, 0.7, -0.7, 1.2, -1.2, 1.8, -1.8, 2.6, -2.6, 3.14]) if (ok(b.a + da)) { b.a += da * Math.min(1, dt * 3); break; } }
+    else if (h1(b.x + b.t) < dt * 0.15) b.a += (h1(b.y) - 0.5) * 0.6;
+    if (ok(b.a)) { b.x += Math.cos(b.a) * step; b.y += Math.sin(b.a) * 0.6 * step; }
+    b.t += dt; if (b.t > 0.25) { b.t = 0; b.wake.unshift({ x: b.x - Math.cos(b.a) * B.L / 2, y: b.y - Math.sin(b.a) * 0.6 * B.L / 2, a: b.a }); if (b.wake.length > 16) b.wake.pop(); }
+    if (b.x < vx0 || b.x > vx1 || b.y < vy0 || b.y > vy1) continue;
+    const c = Math.cos(b.a), sn = Math.sin(b.a) * 0.6, nx = -sn, ny = c;
+    ctx.fillStyle = '#eaf6ff'; b.wake.forEach((p, i) => { if (b.kind === 'swan' && i > 5) return; const sp = 2 + i * (B.w * 0.18 + 0.6); ctx.globalAlpha = 0.75 * (1 - i / 16); ctx.fillRect(Math.round(p.x + nx * sp), Math.round(p.y + ny * sp), 3, 2); ctx.fillRect(Math.round(p.x - nx * sp), Math.round(p.y - ny * sp), 3, 2); }); ctx.globalAlpha = 1;
+    const seg = []; for (let t = -B.L / 2; t <= B.L / 2; t += 2) { const taper = t > B.L / 2 - B.w ? (B.L / 2 - t) / B.w : 1; seg.push({ x: Math.round(b.x + c * t), y: Math.round(b.y + sn * t), r: Math.max(1, B.w / 2 * Math.max(0.25, taper)), t }); }
+    for (const q of seg) { ctx.fillStyle = '#1b1f27'; ctx.fillRect(q.x - q.r - 1, q.y - q.r * 0.6 - 2, q.r * 2 + 2, q.r * 1.2 + 3); }
+    for (const q of seg) { ctx.fillStyle = B.hull; ctx.fillRect(q.x - q.r, q.y - q.r * 0.6 - 1, q.r * 2, q.r * 1.2 + 1); }
+    if (b.kind === 'cargo') { const cols = ['#d23c2c', '#2e5fae', '#e0a22a', '#3c9a4a', '#8a8f99']; seg.forEach((q, i) => { if (q.t < -B.L / 2 + 12 || q.t > B.L / 2 - 10) return; ctx.fillStyle = cols[((i >> 1) + (b.x | 0)) % 5]; ctx.fillRect(q.x - 3, q.y - 6, 6, 5); });
+      const st = seg[3]; ctx.fillStyle = '#f4f4f6'; ctx.fillRect(st.x - 4, st.y - 12, 8, 9); ctx.fillStyle = '#24324a'; ctx.fillRect(st.x - 4, st.y - 10, 8, 2); }
+    else if (b.kind === 'ferry') { seg.forEach(q => { if (Math.abs(q.t) > B.L / 2 - 8) return; ctx.fillStyle = '#ffffff'; ctx.fillRect(q.x - 3, q.y - 8, 6, 6); ctx.fillStyle = dark > 0.4 ? '#ffe38a' : B.deck; ctx.fillRect(q.x - 3, q.y - 6, 6, 2); }); }
+    else if (b.kind === 'yacht') { const m = seg[seg.length >> 1]; ctx.fillStyle = '#1b1f27'; ctx.fillRect(m.x, m.y - 18, 1, 16); ctx.fillStyle = '#ffffff'; for (let i = 0; i < 14; i++) ctx.fillRect(m.x + 1, m.y - 18 + i, Math.round(i * 0.55), 1); ctx.fillStyle = B.deck; ctx.fillRect(m.x - 3, m.y - 3, 6, 2); }
+    else { const h = seg[seg.length - 1]; ctx.fillStyle = '#1b1f27'; ctx.fillRect(h.x - 2, h.y - 10, 4, 8); ctx.fillStyle = '#ffffff'; ctx.fillRect(h.x - 1, h.y - 9, 2, 7); ctx.fillStyle = B.deck; ctx.fillRect(h.x + (c > 0 ? 1 : -3), h.y - 9, 2, 1); }
+    if (dark > 0.4) { ctx.fillStyle = Math.floor(performance.now() / 600) % 2 ? '#ff3b30' : '#5bff7a'; ctx.fillRect(Math.round(b.x) - 1, Math.round(b.y) - 6, 3, 3); }
+  }
+}
+// fireworks over a festival after dark
+function drawFireworks(dt, now, dark) {
+  const f = sim.fest;
+  if (f && dark > 0.35 && fwT <= now) { fwT = now + 0.25 + Math.random() * 0.55; const x = f.x + (Math.random() - 0.5) * 260; fw.push({ k: 'r', x, y: f.y, vx: (Math.random() - 0.5) * 30, vy: -(230 + Math.random() * 90), t: 0, life: 1.4 + Math.random() * 0.6, col: ['#ff3b30', '#f4d840', '#5bc8ff', '#ff7ad1', '#7ef05a', '#ffffff', '#ff9a2a'][(Math.random() * 7) | 0] }); }
+  for (let i = fw.length - 1; i >= 0; i--) { const p = fw[i]; p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.k === 'r' ? 60 : 55) * dt; if (p.k !== 'r') { p.vx *= 1 - dt * 0.9; p.vy *= 1 - dt * 0.6; }
+    if (p.k === 'r' && p.t >= p.life) { const n = 56 + (Math.random() * 24 | 0), sp = 130 + Math.random() * 70, ring = Math.random() < 0.4; for (let k = 0; k < n; k++) { const a = k / n * 6.28 + Math.random() * 0.1, v = sp * (ring ? 1 : 0.4 + Math.random() * 0.6); fw.push({ k: 's', x: p.x, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.8, t: 0, life: 1.4 + Math.random() * 0.7, col: Math.random() < 0.2 ? '#ffffff' : p.col }); } fw.push({ k: 'f', x: p.x, y: p.y, vx: 0, vy: 0, t: 0, life: 0.25, col: p.col }); fw.splice(i, 1); continue; }
+    if (p.t > p.life) fw.splice(i, 1); }
+  if (!fw.length) return;
+  ctx.imageSmoothingEnabled = false;
+  for (const p of fw) { const a = 1 - p.t / p.life;
+    if (p.k === 'f') { ctx.globalAlpha = 0.16 * a; ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, 70, 0, 7); ctx.fill(); continue; }
+    ctx.globalAlpha = p.k === 'r' ? 1 : Math.min(1, a * 1.6); ctx.fillStyle = p.col;
+    if (p.k === 'r') { ctx.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 2, 4, 4); ctx.fillStyle = '#ffd88a'; for (let k = 1; k < 5; k++) ctx.fillRect(Math.round(p.x - p.vx * k * 0.02) - 1, Math.round(p.y - p.vy * k * 0.02), 2, 3); }
+    else { const s = p.t < 0.35 ? 7 : p.t < 0.9 ? 5 : 4, x = Math.round(p.x), y = Math.round(p.y); const g = ctx.globalAlpha; ctx.globalAlpha = g * 0.28; ctx.fillRect(x - s * 1.5, y - s * 1.5, s * 3, s * 3); ctx.globalAlpha = g; ctx.fillRect(x - s / 2, y - s / 2, s, s); for (let k = 1; k < 4; k++) { ctx.globalAlpha = g * (0.6 - k * 0.15); ctx.fillRect(Math.round(p.x - p.vx * 0.035 * k) - 1, Math.round(p.y - p.vy * 0.035 * k) - 1, 3, 3); } ctx.globalAlpha = g; if (p.t > 1 && Math.random() < 0.35) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 1, y - 1, 3, 3); } } }
+  ctx.globalAlpha = 1;
+}
 function drawWeather() {
   const k = sim.weather; if (k === 'clear') return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1201,7 +1397,7 @@ function hud() {
     if (ev.type === 'incident') showIncident(ev.inc);
     if (ev.type === 'reqFail') toast(`⌛ 주민 요청 기한 만료<br>${esc(ev.q.to.name)} 연결이 이루어지지 않았습니다`, 4000);
     if (ev.type === 'mile') toast(`🏅 <b>하루 승객 ${ev.n.toLocaleString()}명 돌파!</b><br>시 장려금 <b style="color:#7ec454">+₩${won(ev.bonus)}</b> · 다음 목표 ${ev.next.toLocaleString()}명`, 4500);
-    if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost; saveGame();
+    if (ev.type === 'day') { wrecked.clear(); const r = ev.rec, net = r.income - r.cost; saveGame();
       toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + `<br>오늘 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + sim.fest.name + ' 축제' : ''} · 내일 ${C.WEATHER[sim.forecast][1]}${sim.festNext ? ' 🎪 ' + sim.festNext.name : ''}` + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
       dropSave();
