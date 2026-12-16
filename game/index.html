@@ -1206,10 +1206,12 @@ let SPR = null;
 function sprites() {
   if (SPR) return SPR.air && SPR.mon ? SPR : null;
   SPR = {};
-  for (const [k, f] of [['air', 'plane'], ['mon', 'monster']]) { const im = new Image(); im.onload = () => { const sh = document.createElement('canvas'); sh.width = im.width; sh.height = im.height; const g = sh.getContext('2d');
-      g.drawImage(im, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#0c1220'; g.fillRect(0, 0, im.width, im.height); SPR[k] = { c: im, s: sh, w: im.width, h: im.height }; }; im.src = 'sprites/' + f + '.png'; }
+  const tint = (im, col, op) => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); g.globalCompositeOperation = op; g.fillStyle = col; g.fillRect(0, 0, im.width, im.height); return c; };
+  for (const [k, f] of [['air', 'plane'], ['mon', 'monster'], ['cL', 'cloudL'], ['cM', 'cloudM'], ['cS', 'cloudS'], ['ship', 'airship'], ['bal', 'balloon'], ['boat', 'boat'], ['g1', 'gull1'], ['g2', 'gull2'], ['g3', 'gull3'], ['flock', 'flock']]) {
+    const im = new Image(); im.onload = () => { SPR[k] = { c: im, s: tint(im, '#0c1220', 'source-in'), g: tint(im, 'rgba(70,80,96,.55)', 'source-atop'), w: im.width, h: im.height }; }; im.src = 'sprites/' + f + '.png'; }
   return null;
 }
+const spr = k => (sprites(), SPR && SPR[k]) || null;   // any loaded picture, or null while it loads
 let CLOUDS = null;
 function cloudSprites() {   // six cloud shapes made of overlapping circles on a coarse pixel grid
   if (CLOUDS) return CLOUDS; CLOUDS = [];
@@ -1244,36 +1246,45 @@ function drawSky(vis, px) {
       if (!fr) { ctx.fillStyle = 'rgba(214,206,186,.7)'; for (let i = 0; i < 6; i++) ctx.fillRect(Math.round(x + 130 + (h1(i + Math.floor(now * 2.4)) - 0.5) * 170), Math.round(monster.y - 10 - h1(i * 3 + 1) * 26), 12, 8); } } }
   drawFireworks(window._lifeDt || 0, now, N.dark);
   // clouds: pixel puffs, lit from above, with their shadows on the ground
-  const nC = { clear: 11, cloud: 26, heat: 4, rain: 22, snow: 20 }[wx] || 0, grey = wx === 'rain' || wx === 'snow', CL = cloudSprites();
+  const nC = { clear: 15, cloud: 26, heat: 4, rain: 22, snow: 20 }[wx] || 0, grey = wx === 'rain' || wx === 'snow', CL = cloudSprites();
   for (let i = 0; i < nC; i++) { const sp = 8 + 7 * h1(i + 1), span = Wd + 1600, x = (((i / nC + h1(i + 7) * 0.06) * span + now * sp) % span) - 800, y = (0.04 + 0.92 * ((i * 0.618 + h1(i + 13) * 0.2) % 1)) * Hd - ((x + 800) / span - 0.5) * Hd * 0.12, sc = 0.8 + h1(i + 21) * 0.9;
-    const cs = CL[i % CL.length], w = cs.w * 6 * sc, h = cs.h * 6 * sc; if (!vis(x, y, w)) continue;
+    const pic = spr(['cL', 'cM', 'cS'][i % 3]), cs = pic || CL[i % CL.length], m = pic ? [3, 4.2, 5.5][i % 3] : 6, w = cs.w * m * sc, h = cs.h * m * sc; if (!vis(x, y, w)) continue;
     ctx.imageSmoothingEnabled = false;
     if (day > 0.1) { ctx.globalAlpha = (grey ? 0.1 : 0.16) * day; ctx.drawImage(cs.s, Math.round(x - w / 2), Math.round(y - h / 2 + 320 * sc), w, h); }
     ctx.globalAlpha = (mode ? 0.22 : grey ? 0.8 : 0.72) * (0.35 + 0.65 * day) + 0.05; ctx.drawImage(grey ? cs.g : cs.c, Math.round(x - w / 2), Math.round(y - h / 2), w, h); }
   ctx.globalAlpha = 1;
   // hot-air balloons on clear days
-  if (wx === 'clear' && day > 0.5) for (let j = 0; j < 2; j++) { const span = Wd + 600, x = ((h1(j + 40 + sim.day) * span + now * 6) % span) - 300, y = (0.25 + 0.5 * h1(j + 50 + sim.day)) * Hd + Math.sin(now * 0.5 + j) * 14; if (!vis(x, y, 400)) continue;
-    const cols = [['#ff3b30', '#f4d840'], ['#3474c8', '#ffffff']][j], s = 5, rows = [6, 10, 12, 12, 12, 10, 8, 6, 4];
-    ctx.fillStyle = 'rgba(16,24,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 70, y + 360, 36, 14, 0, 0, 7); ctx.fill();
-    rows.forEach((w, r) => { for (let c = 0; c < w; c += 2) { ctx.fillStyle = cols[((c + 12 - w) >> 2) % 2 ? 1 : 0]; ctx.fillRect(x + (c - w / 2) * s, y + r * s, 2 * s, s); } });
-    ctx.fillStyle = '#15151c'; ctx.fillRect(x - 2 * s, y + 9 * s, 1, 3 * s); ctx.fillRect(x + 2 * s - 1, y + 9 * s, 1, 3 * s); ctx.fillStyle = '#8a5a2a'; ctx.fillRect(x - 2 * s, y + 12 * s, 4 * s, 3 * s); }
+  const BAL = spr('bal');
+  if (BAL && wx === 'clear' && day > 0.5) for (let j = 0; j < 2; j++) { const span = Wd + 600, x = ((h1(j + 40 + sim.day) * span + now * 6) % span) - 300, y = (0.25 + 0.5 * h1(j + 50 + sim.day)) * Hd + Math.sin(now * 0.5 + j) * 14; if (!vis(x, y, 400)) continue;
+    const k = j ? 1.3 : 1.8, w = BAL.w * k, h = BAL.h * k; ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 0.18; ctx.drawImage(BAL.s, Math.round(x - w / 2 + 70), Math.round(y + 300), w, h * 0.5);
+    ctx.globalAlpha = 1; ctx.drawImage(BAL.c, Math.round(x - w / 2), Math.round(y - h / 2), w, h); }
+  // an advertising airship drifts across now and then, its nose first
+  const SHIP = spr('ship');
+  if (SHIP && !wet && day > 0.3) { const P = 140, t = now + 50, c = Math.floor(t / P), u = (t % P) / 110;
+    if (u < 1) { const dir = h1(c * 3.3) < 0.5 ? 1 : -1, x = dir > 0 ? -500 + u * (Wd + 1000) : Wd + 500 - u * (Wd + 1000), y = (0.2 + 0.5 * h1(c * 7.1)) * Hd + Math.sin(now * 0.4) * 10, k = 2.2, w = SHIP.w * k, h = SHIP.h * k;
+      if (vis(x, y, 600)) { ctx.imageSmoothingEnabled = false; ctx.save(); ctx.translate(Math.round(x), Math.round(y)); if (dir > 0) ctx.scale(-1, 1);
+        ctx.globalAlpha = 0.16 * day; ctx.drawImage(SHIP.s, -w / 2 + 60 * dir, 330, w, h * 0.55);
+        ctx.globalAlpha = 1; ctx.drawImage(SHIP.c, -w / 2, -h / 2, w, h);
+        if (N.dark > 0.3) { ctx.globalAlpha = N.dark * 0.4; ctx.drawImage(SHIP.s, -w / 2, -h / 2, w, h); }
+        ctx.restore(); ctx.globalAlpha = 1; } } }
   // flocks of birds: geese in a V, loose bunches of pigeons; seagulls circle over the water
   if (day > 0.4 && !wet) {
     for (let j = 0; j < 6; j++) { const P = 70 + j * 17, c = Math.floor((now + j * 31) / P), u = ((now + j * 31) % P) / P, dir = h1(c * 3 + j) < 0.5 ? 1 : -1, goose = j % 2 === 0;
       const x = dir > 0 ? -300 + u * (Wd + 600) : Wd + 300 - u * (Wd + 600), y = (0.15 + 0.7 * h1(c * 7 + j * 5)) * Hd + Math.sin(u * 9 + j) * 120 - (u - 0.5) * 300;
-      if (!vis(x, y, 400)) continue; const s = goose ? 4 : 3, n = goose ? 7 + ((h1(c + j) * 3 | 0) * 2) : 6 + (h1(c * 2 + j) * 6 | 0);
+      if (!vis(x, y, 400)) continue;
+      const FL = spr('flock'); if (!goose && FL) { const k = 3, w = FL.w * k, h = FL.h * k; ctx.imageSmoothingEnabled = false; ctx.save(); ctx.translate(Math.round(x), Math.round(y + Math.sin(now * 2 + j) * 6)); if (dir > 0) ctx.scale(-1, 1);
+        ctx.globalAlpha = 0.18; ctx.drawImage(FL.s, -w / 2, 150, w, h * 0.6); ctx.globalAlpha = 1; ctx.drawImage(FL.c, -w / 2, -h / 2, w, h); ctx.restore(); continue; }
+      const s = goose ? 4 : 3, n = goose ? 7 + ((h1(c + j) * 3 | 0) * 2) : 6 + (h1(c * 2 + j) * 6 | 0);
       for (let k = 0; k < n; k++) { const row = (k + 1) >> 1, side = k % 2 ? 1 : -1, bx = Math.round(goose ? x - dir * row * 30 : x + (h1(k * 3 + c) - 0.5) * 120 + Math.sin(now * 1.3 + k) * 10), by = Math.round(goose ? y + side * row * 18 : y + (h1(k * 5 + c) - 0.5) * 70 + Math.cos(now * 1.1 + k) * 8), wy = Math.floor(now * (goose ? 4 : 7) + k * 0.7) % 2 ? -s : s;
         ctx.fillStyle = 'rgba(16,24,40,.2)'; ctx.fillRect(bx - 2 * s, by + 150, 5 * s, s);
         ctx.fillStyle = goose ? '#2a2620' : '#6f7682'; ctx.fillRect(bx - s, by, 2 * s, s); ctx.fillRect(bx - 3 * s, by + wy, 2 * s, s); ctx.fillRect(bx + s, by + wy, 2 * s, s);
         if (goose) { ctx.fillStyle = '#e8e2d0'; ctx.fillRect(bx + dir * s, by, s, s); } } }
     if (WATER && WATER.length) { if (!window._gulls) { const G = []; for (let k = 0; k < 400 && G.length < 6; k++) { const p = WATER[(h1(k * 9.1 + 3) * WATER.length) | 0]; if (p && bmap && !bldAt(p.x, p.y) && !G.some(g => Math.hypot(g.x - p.x, g.y - p.y) < 600)) G.push(p); } window._gulls = G; }
       for (const [gi, g] of window._gulls.entries()) for (let k = 0; k < 4; k++) { const a = now * (0.25 + 0.1 * h1(gi * 4 + k)) * (k % 2 ? 1 : -1) + k * 1.7, r = 90 + 70 * h1(gi * 7 + k), bx = Math.round(g.x + Math.cos(a) * r), by = Math.round(g.y - 120 + Math.sin(a) * r * 0.5); if (!vis(bx, by, 40)) continue;
-        const s = 4, flap = Math.floor(now * 3 + k) % 5 === 0 ? -s : 0;
-        ctx.fillStyle = 'rgba(16,24,40,.22)'; ctx.fillRect(bx - 3 * s, by + 120, 7 * s, s);
-        const up = flap ? 0 : -s, W = [[-4, up], [-3, up], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, up], [3, up]];   // a gull's bent wings: tips raised
-        ctx.fillStyle = '#1e2430'; for (const [i, dy] of W) ctx.fillRect(bx + i * s - 1, by + dy + flap - 1, s + 2, s + 2); ctx.fillRect(bx - 1, by - s - 1, s + 2, s + 2);
-        for (const [i, dy] of W) { ctx.fillStyle = i === -4 || i === 3 ? '#3a404c' : '#ffffff'; ctx.fillRect(bx + i * s, by + dy + flap, s, s); }
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(bx, by - s, s, s); ctx.fillStyle = '#f4b028'; ctx.fillRect(bx + s, by - s, 2, 2); } }
+        const G = spr(['g1', 'g2', 'g3'][(Math.floor(now * 2.5 + k * 1.3) % 3)]); if (!G) continue; const kk = 2.2, w = G.w * kk, h = G.h * kk, right = Math.cos(a) * (k % 2 ? 1 : -1) < 0;
+        ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 0.2; ctx.drawImage(G.s, bx - w / 2, by + 110, w, h * 0.5); ctx.globalAlpha = 1;
+        ctx.save(); ctx.translate(bx, by); if (right) ctx.scale(-1, 1); ctx.drawImage(G.c, -w / 2, -h / 2, w, h); ctx.restore(); } }
   }
   // airliners at three heights: the high ones are small, slow across the screen and cast a faint shadow far away
   if (sprites()) for (const [P, T, k, sh, off] of [[75, 24, 1.15, 0.2, 0], [58, 40, 0.7, 0.12, 21], [90, 62, 0.4, 0.06, 9]]) { const t = now + off, c = Math.floor(t / P), u = (t % P) / T; if (u >= 1) continue;
@@ -1322,8 +1333,11 @@ function railAt(r, d) {   // point at distance d along a rail line (binary searc
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].d < d) lo = m; else hi = m; }
   const a = P[lo], b = P[hi], f = (d - a.d) / ((b.d - a.d) || 1); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, fy: a.fy + (b.fy - a.fy) * f, t: a.t && b.t ? 1 : a.t || b.t ? (f < 0.5 ? a.t : b.t) : 0 };
 }
-const TRAIN = { express: { body: '#f2f4f6', low: '#c8ccd4', band: '#2e5fae', nose: '#c8323a' }, commuter: { body: '#d9dde3', low: '#a9b0ba', band: '#2f8fd8', nose: '#2f8fd8' },
-  metro: { body: '#cfd4da', low: '#9aa2ad', band: '#3cab4c', nose: '#3cab4c' }, mono: { body: '#f6f6f2', low: '#c9c9bf', band: '#e07a26', nose: '#e07a26' } };
+const TRAIN = {   // roof, body, window band, lower stripe, skirt, nose
+  express:  { roof: '#7fa6dc', body: '#2f62b0', win: '#18253e', low: '#eef1f5', line: '#2f62b0', skirt: '#59616e', nose: '#dfe4ea' },
+  commuter: { roof: '#c9ced6', body: '#e6e9ee', win: '#1f2a3c', low: '#2f8fd8', line: '#e6e9ee', skirt: '#59616e', nose: '#2f8fd8' },
+  metro:    { roof: '#b9c0c9', body: '#d6dbe1', win: '#1f2a3c', low: '#3cab4c', line: '#d6dbe1', skirt: '#59616e', nose: '#3cab4c' },
+  mono:     { roof: '#ffffff', body: '#f2f2ec', win: '#24324a', low: '#e07a26', line: '#f2f2ec', skirt: '#8a8f99', nose: '#e07a26' } };
 function lifeStep() { const t = performance.now() / 1000, dt = Math.min(0.1, t - (lifeT || t)); lifeT = t; return dt; }
 function drawTrains() {
   if (!RAILS || cam.z < 0.22) return;
@@ -1334,9 +1348,16 @@ function drawTrains() {
     const head = railAt(tr.r, tr.d); if (head.x < vx0 || head.x > vx1 || head.y < vy0 || head.y > vy1) continue;
     const C = TRAIN[tr.kind], pts = [];
     for (let s = 0; s <= tr.len; s += 2) { const q = railAt(tr.r, tr.d - tr.dir * s); if (q.t || hidden(q.x, q.y - 2, q.fy)) { pts.push(null); continue; } const ci = Math.floor(s / 26), w = s - ci * 26; pts.push({ x: Math.round(q.x), y: Math.round(q.y), gap: w > 24, nose: s < 6 || s > tr.len - 6, s }); }
-    for (const p of pts) if (p) { ctx.fillStyle = '#1b1f27'; ctx.fillRect(p.x - 4, p.y - 8, 8, 9); }            // outline
-    for (const p of pts) if (p && !p.gap) { ctx.fillStyle = C.low; ctx.fillRect(p.x - 3, p.y - 3, 6, 3); ctx.fillStyle = C.body; ctx.fillRect(p.x - 3, p.y - 7, 6, 4); }
-    for (const p of pts) if (p && !p.gap) { const lit = dark > 0.4 && (p.s >> 2) % 2 === 0; ctx.fillStyle = p.nose ? C.nose : lit ? '#ffe38a' : (p.s >> 2) % 3 ? C.band : '#24324a'; ctx.fillRect(p.x - 3, p.y - 5, 6, 2); }
+    const L = (p, y, h, c) => { ctx.fillStyle = c; ctx.fillRect(p.x - 4, p.y + y, 8, h); }, body = pts.filter(p => p && !p.gap), lit = dark > 0.4;
+    // one layer at a time over the whole train, bottom to top, so the roof and the windows stay continuous ribbons
+    for (const p of pts) if (p) { ctx.fillStyle = '#141820'; ctx.fillRect(p.x - 5, p.y - 14, 10, 15); }                 // outline
+    for (const p of body) { L(p, -10, 9, p.nose ? C.nose : C.body); L(p, -1, 1, C.skirt); }
+    for (const p of body) if (!p.nose) { L(p, -4, 2, C.low); L(p, -2, 1, C.line); }
+    for (const p of body) if (!p.nose) L(p, -8, 3, C.win);
+    for (const p of body) if (!p.nose && (p.s >> 1) % 3 !== 2) { ctx.fillStyle = lit ? '#ffe38a' : '#9cc0e8'; ctx.fillRect(p.x - 1, p.y - 8, 2, 2); }
+    for (const p of body) if (p.nose) { ctx.fillStyle = '#18253e'; ctx.fillRect(p.x - 3, p.y - 9, 6, 2); }
+    for (const p of body) L(p, -13, 3, p.nose ? C.nose : C.roof);                                                        // roof last
+    for (const p of body) if (p.s % 26 >= 8 && p.s % 26 < 12) { ctx.fillStyle = '#c9ced6'; ctx.fillRect(p.x - 2, p.y - 13, 4, 2); }   // roof boxes
     if (dark > 0.4 && pts[0]) { ctx.globalAlpha = 0.5 * dark; ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y - 3, 14, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
   }
 }
@@ -1366,10 +1387,13 @@ function drawBoats() {
     const c = Math.cos(b.a), sn = Math.sin(b.a) * 0.6, nx = -sn, ny = c;
     ctx.fillStyle = '#eaf6ff'; b.wake.forEach((p, i) => { if (b.kind === 'swan' && i > 5) return; const sp = 2 + i * (B.w * 0.18 + 0.6); ctx.globalAlpha = 0.75 * (1 - i / 16); ctx.fillRect(Math.round(p.x + nx * sp), Math.round(p.y + ny * sp), 3, 2); ctx.fillRect(Math.round(p.x - nx * sp), Math.round(p.y - ny * sp), 3, 2); }); ctx.globalAlpha = 1;
     const seg = []; for (let t = -B.L / 2; t <= B.L / 2; t += 2) { const taper = t > B.L / 2 - B.w ? (B.L / 2 - t) / B.w : 1; seg.push({ x: Math.round(b.x + c * t), y: Math.round(b.y + sn * t), r: Math.max(1, B.w / 2 * Math.max(0.25, taper)), t }); }
-    for (const q of seg) { ctx.fillStyle = '#1b1f27'; ctx.fillRect(q.x - q.r - 1, q.y - q.r * 0.6 - 2, q.r * 2 + 2, q.r * 1.2 + 3); }
-    for (const q of seg) { ctx.fillStyle = B.hull; ctx.fillRect(q.x - q.r, q.y - q.r * 0.6 - 1, q.r * 2, q.r * 1.2 + 1); }
+    const pic = b.kind === 'ferry' && spr('boat');
+    if (!pic) for (const q of seg) { ctx.fillStyle = '#1b1f27'; ctx.fillRect(q.x - q.r - 1, q.y - q.r * 0.6 - 2, q.r * 2 + 2, q.r * 1.2 + 3); }
+    if (!pic) for (const q of seg) { ctx.fillStyle = B.hull; ctx.fillRect(q.x - q.r, q.y - q.r * 0.6 - 1, q.r * 2, q.r * 1.2 + 1); }
     if (b.kind === 'cargo') { const cols = ['#d23c2c', '#2e5fae', '#e0a22a', '#3c9a4a', '#8a8f99']; seg.forEach((q, i) => { if (q.t < -B.L / 2 + 12 || q.t > B.L / 2 - 10) return; ctx.fillStyle = cols[((i >> 1) + (b.x | 0)) % 5]; ctx.fillRect(q.x - 3, q.y - 6, 6, 5); });
       const st = seg[3]; ctx.fillStyle = '#f4f4f6'; ctx.fillRect(st.x - 4, st.y - 12, 8, 9); ctx.fillStyle = '#24324a'; ctx.fillRect(st.x - 4, st.y - 10, 8, 2); }
+    else if (b.kind === 'ferry' && spr('boat')) { const P = spr('boat'), k = 1.1, w = P.w * k, h = P.h * k; ctx.imageSmoothingEnabled = false; ctx.save(); ctx.translate(Math.round(b.x), Math.round(b.y)); if (c > 0) ctx.scale(-1, 1); ctx.drawImage(P.c, -w / 2, -h * 0.7, w, h);
+      if (dark > 0.4) { ctx.globalAlpha = dark * 0.45; ctx.drawImage(P.s, -w / 2, -h * 0.7, w, h); ctx.globalAlpha = 1; } ctx.restore(); }
     else if (b.kind === 'ferry') { seg.forEach(q => { if (Math.abs(q.t) > B.L / 2 - 8) return; ctx.fillStyle = '#ffffff'; ctx.fillRect(q.x - 3, q.y - 8, 6, 6); ctx.fillStyle = dark > 0.4 ? '#ffe38a' : B.deck; ctx.fillRect(q.x - 3, q.y - 6, 6, 2); }); }
     else if (b.kind === 'yacht') { const m = seg[seg.length >> 1]; ctx.fillStyle = '#1b1f27'; ctx.fillRect(m.x, m.y - 18, 1, 16); ctx.fillStyle = '#ffffff'; for (let i = 0; i < 14; i++) ctx.fillRect(m.x + 1, m.y - 18 + i, Math.round(i * 0.55), 1); ctx.fillStyle = B.deck; ctx.fillRect(m.x - 3, m.y - 3, 6, 2); }
     else { const h = seg[seg.length - 1]; ctx.fillStyle = '#1b1f27'; ctx.fillRect(h.x - 2, h.y - 10, 4, 8); ctx.fillStyle = '#ffffff'; ctx.fillRect(h.x - 1, h.y - 9, 2, 7); ctx.fillStyle = B.deck; ctx.fillRect(h.x + (c > 0 ? 1 : -3), h.y - 9, 2, 1); }
