@@ -1196,7 +1196,7 @@ function makeWater() {   // glint points: blue pixels of the coarse tiles that a
       const d = g.getImageData(0, 0, im.width, im.height).data;
       for (let y = 2; y < im.height; y += 5) for (let x = 2 + (y % 2) * 2; x < im.width; x += 5) { const i = (y * im.width + x) * 4, r = d[i], gg = d[i + 1], b = d[i + 2];
         if (b > 140 && b > r + 60 && b > gg + 28 && WATER.length < 9000) WATER.push({ x: (tx * T + x) / L.scale, y: (ty * T + y) / L.scale, p: Math.random() * 6.28 }); }
-      for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) { const i = (y * im.width + x) * 4, b = d[i + 2]; if (b > 120 && b > d[i] + 45 && b > d[i + 1] + 20) { const gx = tx * T + x, gy = ty * T + y; if (gx < WMASK.w && gy < WMASK.h) { WMASK.a[gy * WMASK.w + gx] = 1; WMASK.n++; } } }
+      for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) { const i = (y * im.width + x) * 4, b = d[i + 2]; if (d[i] === 21 && d[i + 1] === 21 && b === 28) { const gx = tx * T + x, gy = ty * T + y; if (gx < WMASK.w && gy < WMASK.h) WMASK.a[gy * WMASK.w + gx] = 2; continue; } if (b > 120 && b > d[i] + 45 && b > d[i + 1] + 20) { const gx = tx * T + x, gy = ty * T + y; if (gx < WMASK.w && gy < WMASK.h) { WMASK.a[gy * WMASK.w + gx] = 1; WMASK.n++; } } }
       WMASK.ready++;
       c.width = c.height = 0; };
     im.src = `${CONF.base}tiles/2/${tx}_${ty}.png`; }
@@ -1321,12 +1321,18 @@ let RAILS = null, trains = [], boats = null, fw = [], fwT = 0, lifeT = 0;
 function loadRails() {
   fetch(CONF.base + 'data/rails.json').then(r => r.json()).then(j => {
     RAILS = j.lines.map(l => { const P = []; let d = 0; for (let i = 0; i < l.p.length; i += 3) { const x = l.p[i], y = l.p[i + 1]; if (P.length) d += Math.hypot(x - P[P.length - 1].x, y - P[P.length - 1].y); P.push({ x, y, fy: l.p[i + 2], d, t: l.t[i / 3] }); } return { k: l.k, P, L: d }; }).filter(r => r.L > 120);
-    trains = []; let n = 0;
-    for (const r of RAILS) { const m = Math.max(1, Math.min(3, Math.round(r.L / 1700))); for (let i = 0; i < m; i++, n++) {
-      const kind = r.k === 'subway' ? 'metro' : r.k === 'monorail' ? 'mono' : h1(n * 3.7) < 0.45 ? 'express' : 'commuter';
-      const cars = { express: 8, commuter: 6, metro: 6, mono: 3 }[kind], len = cars * 26;
-      trains.push({ r, kind, cars, len, d: len + h1(n) * Math.max(1, r.L - len), dir: h1(n * 5.1) < 0.5 ? 1 : -1, v: { express: 75, commuter: 55, metro: 50, mono: 35 }[kind], wait: 0 }); } }
+    trains = null;
   }).catch(() => { RAILS = []; });
+}
+const offMap = (x, y) => { const i = x * WMASK.s | 0, j = y * WMASK.s | 0; return i < 0 || j < 0 || i >= WMASK.w || j >= WMASK.h || WMASK.a[j * WMASK.w + i] === 2; };
+function setupTrains() {   // one train per line that reaches the map edge; it comes in from beyond the edge and leaves the same way
+  const L2 = proj.tiles.levels[2]; if (!RAILS || !WMASK || WMASK.ready < L2.nx * L2.ny) return null;
+  const atEdge = a => { for (let k = 15; k <= 110; k += 15) for (let t = 0; t < 6.28; t += 0.39) if (offMap(a.x + Math.cos(t) * k, a.y + Math.sin(t) * k)) return true; return false; };   // the rail was cut at the map border, a little inside the backdrop
+  for (const r of RAILS) { const P = r.P; r.e0 = atEdge(P[0]); r.e1 = atEdge(P[P.length - 1]); }
+  const lines = RAILS.filter(r => (r.e0 || r.e1) && r.L > 500).sort((a, b) => b.L - a.L).slice(0, 6), out = [];
+  lines.forEach((r, n) => { const kind = r.k === 'subway' ? 'metro' : r.k === 'monorail' ? 'mono' : h1(n * 3.7) < 0.5 ? 'express' : 'commuter', cars = { express: 8, commuter: 6, metro: 6, mono: 3 }[kind], len = cars * 26, dir = r.e0 ? 1 : -1;
+    out.push({ r, kind, cars, len, dir, d: dir > 0 ? -len - 20 : r.L + len + 20, v: { express: 75, commuter: 55, metro: 50, mono: 35 }[kind], wait: 3 + h1(n * 7.3) * 50, out: true }); });
+  return out;
 }
 function railAt(r, d) {   // point at distance d along a rail line (binary search)
   const P = r.P; let lo = 0, hi = P.length - 1; if (d <= 0) return P[0]; if (d >= r.L) return P[hi];
@@ -1340,14 +1346,19 @@ const TRAIN = {   // roof, body, window band, lower stripe, skirt, nose
   mono:     { roof: '#ffffff', body: '#f2f2ec', win: '#24324a', low: '#e07a26', line: '#f2f2ec', skirt: '#8a8f99', nose: '#e07a26' } };
 function lifeStep() { const t = performance.now() / 1000, dt = Math.min(0.1, t - (lifeT || t)); lifeT = t; return dt; }
 function drawTrains() {
-  if (!RAILS || cam.z < 0.22) return;
+  if (!trains) { trains = setupTrains(); if (!trains) return; }
+  if (cam.z < 0.22) return;
   const dt = window._lifeDt || 0, now = performance.now() / 1000, dark = nightOf(sim.hour).dark, vx0 = cam.x - 400, vy0 = cam.y - 400, vx1 = cam.x + W / cam.z + 400, vy1 = cam.y + H / cam.z + 400;
   ctx.imageSmoothingEnabled = false;
   for (const tr of trains) {
-    if (tr.wait > 0) tr.wait -= dt; else { tr.d += tr.dir * tr.v * dt * speed; if (tr.d > tr.r.L) { tr.d = tr.r.L; tr.dir = -1; tr.wait = 4 + h1(tr.len + now) * 6; } else if (tr.d < 0) { tr.d = 0; tr.dir = 1; tr.wait = 4 + h1(tr.len - now) * 6; } }
+    const r = tr.r;
+    if (tr.wait > 0) tr.wait -= dt * speed; else { tr.d += tr.dir * tr.v * dt * speed;
+      const end = tr.dir > 0 ? r.e1 : r.e0, far = tr.dir > 0 ? tr.d - tr.len > r.L + 20 : tr.d + tr.len < -20, stop = tr.dir > 0 ? tr.d >= r.L : tr.d <= 0;
+      if (end && far) { tr.wait = 25 + h1(tr.len + now) * 60; tr.dir = -tr.dir; tr.d = tr.dir < 0 ? r.L + tr.len + 20 : -tr.len - 20; }                           // gone past the edge: wait off the map, then come back
+      else if (!end && stop) { tr.d = tr.dir > 0 ? r.L - tr.len : tr.len; tr.wait = 8 + h1(tr.len - now) * 8; tr.dir = -tr.dir; } }   // a dead end inside the map: stop, then head back out
     const head = railAt(tr.r, tr.d); if (head.x < vx0 || head.x > vx1 || head.y < vy0 || head.y > vy1) continue;
     const C = TRAIN[tr.kind], pts = [];
-    for (let s = 0; s <= tr.len; s += 2) { const q = railAt(tr.r, tr.d - tr.dir * s); if (q.t || hidden(q.x, q.y - 2, q.fy)) { pts.push(null); continue; } const ci = Math.floor(s / 26), w = s - ci * 26; pts.push({ x: Math.round(q.x), y: Math.round(q.y), gap: w > 24, nose: s < 6 || s > tr.len - 6, s }); }
+    for (let s = 0; s <= tr.len; s += 2) { const dd = tr.d - tr.dir * s; if (dd < 0 || dd > tr.r.L) { pts.push(null); continue; } const q = railAt(tr.r, dd); if (q.t || hidden(q.x, q.y - 2, q.fy)) { pts.push(null); continue; } const ci = Math.floor(s / 26), w = s - ci * 26; pts.push({ x: Math.round(q.x), y: Math.round(q.y), gap: w > 24, nose: s < 6 || s > tr.len - 6, s }); }
     const L = (p, y, h, c) => { ctx.fillStyle = c; ctx.fillRect(p.x - 4, p.y + y, 8, h); }, body = pts.filter(p => p && !p.gap), lit = dark > 0.4;
     // one layer at a time over the whole train, bottom to top, so the roof and the windows stay continuous ribbons
     for (const p of pts) if (p) { ctx.fillStyle = '#141820'; ctx.fillRect(p.x - 5, p.y - 14, 10, 15); }                 // outline
