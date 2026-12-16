@@ -851,6 +851,7 @@ function drawBus(b, k) {
 }
 
 function draw() {
+  if (sim) monsterChance();
   window._lifeDt = lifeStep();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#15151c'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -1252,7 +1253,7 @@ function drawSky(vis, px) {
       ctx.fillStyle = 'rgba(16,24,40,.22)'; ctx.fillRect(bx - 2 * s, by + 150, 5 * s, s);
       ctx.fillStyle = white ? '#ffffff' : '#15151c'; ctx.fillRect(bx - s / 2, by, s, s); ctx.fillRect(bx - 2.5 * s, by + wy, 2 * s, s); ctx.fillRect(bx + 0.5 * s, by + wy, 2 * s, s); } }
   // airliners at three heights: the high ones are small, slow across the screen and cast a faint shadow far away
-  if (sprites()) for (const [P, T, k, sh, off] of [[75, 24, 1.15, 0.2, 0], [58, 40, 0.7, 0.12, 21], [47, 62, 0.4, 0.06, 9]]) { const t = now + off, c = Math.floor(t / P), u = (t % P) / T; if (u >= 1) continue;
+  if (sprites()) for (const [P, T, k, sh, off] of [[75, 24, 1.15, 0.2, 0], [58, 40, 0.7, 0.12, 21], [90, 62, 0.4, 0.06, 9]]) { const t = now + off, c = Math.floor(t / P), u = (t % P) / T; if (u >= 1) continue;
     const dir = h1(c * 5 + 2 + k) < 0.5 ? 1 : -1, x = dir > 0 ? -900 + u * (Wd + 1800) : Wd + 900 - u * (Wd + 1800), y = (0.3 + 0.45 * h1(c * 9 + 4 + k)) * Hd - (u - 0.5) * 500;
     if (!vis(x, y, 1700)) continue;
     const A = sprites().air, put = (img, ox, oy, a) => { ctx.globalAlpha = a; ctx.save(); ctx.translate(Math.round(x + ox), Math.round(y + oy)); if (dir < 0) ctx.scale(-1, 1); ctx.drawImage(img, -A.w * k / 2, -A.h * k / 2, A.w * k, A.h * k); ctx.restore(); };
@@ -1270,7 +1271,17 @@ function drawSky(vis, px) {
   ctx.globalAlpha = 1;
 }
 { let n = 0, t0 = 0; $('clock').parentElement.addEventListener('click', () => { const t = performance.now(); n = t - t0 < 600 ? n + 1 : 1; t0 = t;
-    if (n >= 5 && sim && !monster) { n = 0; const y = cam.y + H / cam.z * 0.6; monster = { t: t / 1000, x0: cam.x - 300, x1: cam.x + W / cam.z + 300, y, n: 0 }; toast('🦖 <b>괴수 출현!</b><br>구경만 하고 지나갑니다.', 3500); } }); }
+    if (n >= 5 && sim && !monster) { n = 0; summonMonster(); } }); }
+function summonMonster(rand) {   // across whatever the player is looking at
+  const y = cam.y + H / cam.z * 0.6; monster = { t: performance.now() / 1000, x0: cam.x - 300, x1: cam.x + W / cam.z + 300, y, n: 0 };
+  toast(rand ? '🦖 <b>괴수 출현!</b><br>어디선가 괴수가 나타났습니다. 구경만 하고 지나갑니다.' : '🦖 <b>괴수 출현!</b><br>구경만 하고 지나갑니다.', 4000);
+}
+let monsterDay = 0;   // on about one day in four, between 10:00 and 18:00, the monster turns up on its own
+function monsterChance() {
+  if (!started || monster || sim.state !== 'play' || sim.day < 2 || monsterDay === sim.day) return;
+  const r = h1(sim.seed * 0.001 + sim.day * 17.3); if (r > 0.25) { monsterDay = sim.day; return; }
+  if (sim.hour >= 10 + h1(sim.day * 5.1 + 2) * 8) { monsterDay = sim.day; summonMonster(true); }
+}
 // ---------------------------------------------------------------- trains on the real rail lines, boats on the water, fireworks over festivals (decoration only)
 let RAILS = null, trains = [], boats = null, fw = [], fwT = 0, lifeT = 0;
 function loadRails() {
