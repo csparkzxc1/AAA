@@ -1210,6 +1210,19 @@ function sprites() {
       g.drawImage(im, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#0c1220'; g.fillRect(0, 0, im.width, im.height); SPR[k] = { c: im, s: sh, w: im.width, h: im.height }; }; im.src = 'sprites/' + f + '.png'; }
   return null;
 }
+let CLOUDS = null;
+function cloudSprites() {   // six cloud shapes made of overlapping circles on a coarse pixel grid
+  if (CLOUDS) return CLOUDS; CLOUDS = [];
+  for (let v = 0; v < 6; v++) { const w = 64 + (h1(v * 3) * 40 | 0), h = 30 + (h1(v * 5) * 12 | 0), c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), im = g.createImageData(w, h), d = im.data;
+    const B = []; const nb = 5 + (h1(v) * 4 | 0); for (let k = 0; k < nb; k++) { const r = h * (0.28 + 0.2 * h1(v * 11 + k)), bx = r + (w - 2 * r) * (k + 0.5) / nb + (h1(v * 13 + k) - 0.5) * 8, by = h - r - 1 - (Math.sin((k + 0.5) / nb * Math.PI) * h * 0.25) * h1(v * 17 + k + 1); B.push([bx, by, r]); }
+    const inC = (x, y) => B.some(([bx, by, r]) => (x - bx) ** 2 + (y - by) ** 2 <= r * r), top = (x, y) => B.some(([bx, by, r]) => (x - bx + 1.5) ** 2 + (y - by + 2.2) ** 2 <= (r - 1.5) ** 2);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (!inC(x, y)) continue; const k = (y * w + x) * 4, flat = y > h - 4, lit = top(x, y);
+      const col = flat ? [196, 206, 222] : lit ? [255, 255, 255] : [226, 232, 242]; d[k] = col[0]; d[k + 1] = col[1]; d[k + 2] = col[2]; d[k + 3] = 255; }
+    g.putImageData(im, 0, 0);
+    const mk = f => { const o = document.createElement('canvas'); o.width = w; o.height = h; const q = o.getContext('2d'); q.drawImage(c, 0, 0); q.globalCompositeOperation = 'source-atop'; f(q); return o; };
+    CLOUDS.push({ w, h, c, s: mk(q => { q.fillStyle = '#0c1220'; q.fillRect(0, 0, w, h); }), g: mk(q => { q.fillStyle = 'rgba(70,80,96,.55)'; q.fillRect(0, 0, w, h); }) }); }
+  return CLOUDS;
+}
 function drawSky(vis, px) {
   const now = performance.now() / 1000, Wd = proj.image[0], Hd = proj.image[1], wx = sim.weather, N = nightOf(sim.hour), day = 1 - N.dark, wet = wx === 'rain' || wx === 'snow';
   if (!WATER) makeWater();
@@ -1230,14 +1243,13 @@ function drawSky(vis, px) {
       ctx.imageSmoothingEnabled = false; if (m) ctx.drawImage(m.c, Math.round(x - m.w * k / 2), Math.round(y - m.h * k), m.w * k, m.h * k);
       if (!fr) { ctx.fillStyle = 'rgba(214,206,186,.7)'; for (let i = 0; i < 6; i++) ctx.fillRect(Math.round(x + 130 + (h1(i + Math.floor(now * 2.4)) - 0.5) * 170), Math.round(monster.y - 10 - h1(i * 3 + 1) * 26), 12, 8); } } }
   drawFireworks(window._lifeDt || 0, now, N.dark);
-  // clouds and their shadows
-  const nC = wx === 'clear' ? 4 : wx === 'cloud' ? 9 : wx === 'heat' ? 1 : 0;
-  for (let i = 0; i < nC; i++) { const sp = 9 + 8 * h1(i + 1), span = Wd + 1400, x = (((i / nC + h1(i + 7) * 0.08) * span + now * sp) % span) - 700, y = (0.22 + 0.56 * ((i * 0.381 + h1(i + 13) * 0.15) % 1)) * Hd - ((x + 700) / span - 0.5) * Hd * 0.12, sc = 1 + h1(i + 21) * 0.9;
-    if (!vis(x, y, 800)) continue;
-    for (const [dy, col, a] of [[0, '#101828', 0.17 * day], [-300, '#ffffff', mode ? 0 : 0.42 * day + 0.06]]) { if (a <= 0) continue; ctx.fillStyle = col; ctx.globalAlpha = a; ctx.beginPath();
-      for (let k = 0; k < 6; k++) { const w = (90 + 70 * h1(i * 9 + k)) * sc, hh = (34 + 22 * h1(i * 5 + k + 3)) * sc, ox = (k - 2.5) * 46 * sc, oy = (h1(i * 3 + k) - 0.5) * 30 * sc;
-        ctx.rect(Math.round((x + ox - w / 2) / 4) * 4, Math.round((y + dy * sc + oy - hh / 2) / 4) * 4, Math.round(w / 4) * 4, Math.round(hh / 4) * 4); }
-      ctx.fill(); } }
+  // clouds: pixel puffs, lit from above, with their shadows on the ground
+  const nC = { clear: 11, cloud: 26, heat: 4, rain: 22, snow: 20 }[wx] || 0, grey = wx === 'rain' || wx === 'snow', CL = cloudSprites();
+  for (let i = 0; i < nC; i++) { const sp = 8 + 7 * h1(i + 1), span = Wd + 1600, x = (((i / nC + h1(i + 7) * 0.06) * span + now * sp) % span) - 800, y = (0.04 + 0.92 * ((i * 0.618 + h1(i + 13) * 0.2) % 1)) * Hd - ((x + 800) / span - 0.5) * Hd * 0.12, sc = 0.8 + h1(i + 21) * 0.9;
+    const cs = CL[i % CL.length], w = cs.w * 6 * sc, h = cs.h * 6 * sc; if (!vis(x, y, w)) continue;
+    ctx.imageSmoothingEnabled = false;
+    if (day > 0.1) { ctx.globalAlpha = (grey ? 0.1 : 0.16) * day; ctx.drawImage(cs.s, Math.round(x - w / 2), Math.round(y - h / 2 + 320 * sc), w, h); }
+    ctx.globalAlpha = (mode ? 0.22 : grey ? 0.8 : 0.72) * (0.35 + 0.65 * day) + 0.05; ctx.drawImage(grey ? cs.g : cs.c, Math.round(x - w / 2), Math.round(y - h / 2), w, h); }
   ctx.globalAlpha = 1;
   // hot-air balloons on clear days
   if (wx === 'clear' && day > 0.5) for (let j = 0; j < 2; j++) { const span = Wd + 600, x = ((h1(j + 40 + sim.day) * span + now * 6) % span) - 300, y = (0.25 + 0.5 * h1(j + 50 + sim.day)) * Hd + Math.sin(now * 0.5 + j) * 14; if (!vis(x, y, 400)) continue;
@@ -1245,13 +1257,24 @@ function drawSky(vis, px) {
     ctx.fillStyle = 'rgba(16,24,40,.2)'; ctx.beginPath(); ctx.ellipse(x + 70, y + 360, 36, 14, 0, 0, 7); ctx.fill();
     rows.forEach((w, r) => { for (let c = 0; c < w; c += 2) { ctx.fillStyle = cols[((c + 12 - w) >> 2) % 2 ? 1 : 0]; ctx.fillRect(x + (c - w / 2) * s, y + r * s, 2 * s, s); } });
     ctx.fillStyle = '#15151c'; ctx.fillRect(x - 2 * s, y + 9 * s, 1, 3 * s); ctx.fillRect(x + 2 * s - 1, y + 9 * s, 1, 3 * s); ctx.fillStyle = '#8a5a2a'; ctx.fillRect(x - 2 * s, y + 12 * s, 4 * s, 3 * s); }
-  // flocks of birds
-  if (day > 0.4 && !wet) for (let j = 0; j < 3; j++) { const P = 80 + j * 23, c = Math.floor((now + j * 31) / P), u = ((now + j * 31) % P) / P, dir = h1(c * 3 + j) < 0.5 ? 1 : -1;
-    const x = dir > 0 ? -300 + u * (Wd + 600) : Wd + 300 - u * (Wd + 600), y = (0.28 + 0.5 * h1(c * 7 + j * 5)) * Hd + Math.sin(u * 9 + j) * 120 - (u - 0.5) * 300;
-    if (!vis(x, y, 400)) continue; const s = 3, white = h1(c + j * 11) < 0.4;
-    for (let k = 0; k < 7; k++) { const row = (k + 1) >> 1, side = k % 2 ? 1 : -1, bx = Math.round(x - dir * row * 26), by = Math.round(y + side * row * 16 + Math.sin(now * 3 + k) * 3), wy = Math.floor(now * 5 + k * 0.7) % 2 ? -s : s;
-      ctx.fillStyle = 'rgba(16,24,40,.22)'; ctx.fillRect(bx - 2 * s, by + 150, 5 * s, s);
-      ctx.fillStyle = white ? '#ffffff' : '#15151c'; ctx.fillRect(bx - s / 2, by, s, s); ctx.fillRect(bx - 2.5 * s, by + wy, 2 * s, s); ctx.fillRect(bx + 0.5 * s, by + wy, 2 * s, s); } }
+  // flocks of birds: geese in a V, loose bunches of pigeons; seagulls circle over the water
+  if (day > 0.4 && !wet) {
+    for (let j = 0; j < 6; j++) { const P = 70 + j * 17, c = Math.floor((now + j * 31) / P), u = ((now + j * 31) % P) / P, dir = h1(c * 3 + j) < 0.5 ? 1 : -1, goose = j % 2 === 0;
+      const x = dir > 0 ? -300 + u * (Wd + 600) : Wd + 300 - u * (Wd + 600), y = (0.15 + 0.7 * h1(c * 7 + j * 5)) * Hd + Math.sin(u * 9 + j) * 120 - (u - 0.5) * 300;
+      if (!vis(x, y, 400)) continue; const s = goose ? 4 : 3, n = goose ? 7 + ((h1(c + j) * 3 | 0) * 2) : 6 + (h1(c * 2 + j) * 6 | 0);
+      for (let k = 0; k < n; k++) { const row = (k + 1) >> 1, side = k % 2 ? 1 : -1, bx = Math.round(goose ? x - dir * row * 30 : x + (h1(k * 3 + c) - 0.5) * 120 + Math.sin(now * 1.3 + k) * 10), by = Math.round(goose ? y + side * row * 18 : y + (h1(k * 5 + c) - 0.5) * 70 + Math.cos(now * 1.1 + k) * 8), wy = Math.floor(now * (goose ? 4 : 7) + k * 0.7) % 2 ? -s : s;
+        ctx.fillStyle = 'rgba(16,24,40,.2)'; ctx.fillRect(bx - 2 * s, by + 150, 5 * s, s);
+        ctx.fillStyle = goose ? '#2a2620' : '#6f7682'; ctx.fillRect(bx - s, by, 2 * s, s); ctx.fillRect(bx - 3 * s, by + wy, 2 * s, s); ctx.fillRect(bx + s, by + wy, 2 * s, s);
+        if (goose) { ctx.fillStyle = '#e8e2d0'; ctx.fillRect(bx + dir * s, by, s, s); } } }
+    if (WATER && WATER.length) { if (!window._gulls) { const G = []; for (let k = 0; k < 400 && G.length < 6; k++) { const p = WATER[(h1(k * 9.1 + 3) * WATER.length) | 0]; if (p && bmap && !bldAt(p.x, p.y) && !G.some(g => Math.hypot(g.x - p.x, g.y - p.y) < 600)) G.push(p); } window._gulls = G; }
+      for (const [gi, g] of window._gulls.entries()) for (let k = 0; k < 4; k++) { const a = now * (0.25 + 0.1 * h1(gi * 4 + k)) * (k % 2 ? 1 : -1) + k * 1.7, r = 90 + 70 * h1(gi * 7 + k), bx = Math.round(g.x + Math.cos(a) * r), by = Math.round(g.y - 120 + Math.sin(a) * r * 0.5); if (!vis(bx, by, 40)) continue;
+        const s = 4, flap = Math.floor(now * 3 + k) % 5 === 0 ? -s : 0;
+        ctx.fillStyle = 'rgba(16,24,40,.22)'; ctx.fillRect(bx - 3 * s, by + 120, 7 * s, s);
+        const up = flap ? 0 : -s, W = [[-4, up], [-3, up], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, up], [3, up]];   // a gull's bent wings: tips raised
+        ctx.fillStyle = '#1e2430'; for (const [i, dy] of W) ctx.fillRect(bx + i * s - 1, by + dy + flap - 1, s + 2, s + 2); ctx.fillRect(bx - 1, by - s - 1, s + 2, s + 2);
+        for (const [i, dy] of W) { ctx.fillStyle = i === -4 || i === 3 ? '#3a404c' : '#ffffff'; ctx.fillRect(bx + i * s, by + dy + flap, s, s); }
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(bx, by - s, s, s); ctx.fillStyle = '#f4b028'; ctx.fillRect(bx + s, by - s, 2, 2); } }
+  }
   // airliners at three heights: the high ones are small, slow across the screen and cast a faint shadow far away
   if (sprites()) for (const [P, T, k, sh, off] of [[75, 24, 1.15, 0.2, 0], [58, 40, 0.7, 0.12, 21], [90, 62, 0.4, 0.06, 9]]) { const t = now + off, c = Math.floor(t / P), u = (t % P) / T; if (u >= 1) continue;
     const dir = h1(c * 5 + 2 + k) < 0.5 ? 1 : -1, x = dir > 0 ? -900 + u * (Wd + 1800) : Wd + 900 - u * (Wd + 1800), y = (0.3 + 0.45 * h1(c * 9 + 4 + k)) * Hd - (u - 0.5) * 500;
