@@ -227,7 +227,7 @@ const won = n => n >= 1e8 ? (n / 1e8).toFixed(2) + '억' : Math.round(n / 1e4).t
 // ---------------------------------------------------------------- cities: a small town first, Seoul after it is cleared
 const CITIES = {
   gyeongju: { name: '경주', tag: '1단계 · 지방 소도시', base: 'cities/gyeongju/', start: [129.2105, 35.8420], goal: 1700, money: 3000000,
-              gov: '경주시', types: ['blue'], levers: false, gates: [], intro: '터미널·시장·관광지를 이어 보세요.' },
+              gov: '경주시', types: ['blue'], levers: false, tune: { BUS_SPEED: 140 }, gates: [], intro: '터미널·시장·관광지를 이어 보세요.' },
   sejong:   { name: '세종', tag: '2단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 2000, money: 4000000,
               gov: '세종시', types: ['blue', 'green'], levers: false, needs: 'gyeongju', tune: { BUS_SPEED: 185 }, gates: [],
               intro: '넓은 계획도시입니다. 도로가 뻥 뚫려 버스가 빠르고, 초록 지선버스가 열립니다.' },

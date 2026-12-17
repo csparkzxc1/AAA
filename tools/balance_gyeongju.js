@@ -18,7 +18,7 @@ function play(name, setup, think, maxDays = 10) {
 const reinvest = reserve => s => { if (s.money < C.BUS_COST + reserve) return; let best = null, bq = 25;
   for (const l of s.lines) { const q = l.stops.reduce((a, id) => a + s.stopOf(id).waiting, 0) / (l.buses + 1); if (q > bq) { bq = q; best = l; } } if (best) s.addBus(best); };
 const randomStops = n => s => { let k = 0; while (k < n) { const e = s.edges[rnd() * s.edges.length | 0]; if (e.tun) continue; if (!s.addStop(e.x[0], e.y[0], 50)) k++; } };
-const GOAL = +process.env.GOAL || 1e9; C.GOAL = GOAL;
+const GOAL = +process.env.GOAL || 1e9; C.GOAL = GOAL; C.BUS_SPEED = +process.env.SPEED || 140;   // same override as the game's Gyeongju entry
 for (let i = 0; i < 5; i++) play('random 6 stops, 2 lines, 3 buses', s => { randomStops(6)(s); const id = s.stops.map(o => o.id); s.addLine(id.slice(0, 3)); s.addLine(id.slice(3)); s.addBus(s.lines[0]); s.addBus(s.lines[1]); s.addBus(s.lines[0]); }, null, 8);
 const MAIN = ['terminal', 'jungang', 'sangga', 'seongdong'];
 play('terminal-market-old station, 2', s => line(s, MAIN, 2), null, 6);
