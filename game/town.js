@@ -192,8 +192,9 @@ function drawTownGround(vis, px) {
       for (let k = 0; k < 5; k++) { const u = (now * (d._big ? 0.16 : 0.24) + k / 5 + h) % 1, s = Math.round((2 + u * 5) * big); const sx = Math.round(r.x + 3 + u * u * 22 * big + Math.sin(u * 7 + h + now * 0.6) * 2), sy = Math.round(r.y - 5 * big - u * 30 * big), al = (1 - u) * (0.45 + 0.55 * day);
         ctx.globalAlpha = 0.45 * al; ctx.fillStyle = '#5c6470'; ctx.fillRect(sx - 1, sy - 1, s + 2, s + 2); ctx.globalAlpha = 0.95 * al; ctx.fillStyle = d._big ? '#d8d8e0' : '#ffffff'; ctx.fillRect(sx, sy, s, s); } ctx.globalAlpha = 1; } }
   // petals drift out of the parks on a clear day
-  if (z >= 0.55 && wx === 'clear' && day > 0.5) { for (let i = 0; i < TOWN.grass.length; i += 9) { const p = TOWN.grass[i]; if (!vis(p.x, p.y, 120)) continue; const u = (now * 0.07 + p.p) % 1, x = p.x + u * 110 + Math.sin(now * 2.2 + p.p * 3) * 7, y = p.y - 26 + u * 60 + Math.cos(now * 1.7 + p.p) * 3;
-      ctx.globalAlpha = Math.min(1, u * 5) * (1 - u); ctx.fillStyle = i % 2 ? '#ffc4dc' : '#ffe6f0'; ctx.fillRect(Math.round(x), Math.round(y), 2, 2); } ctx.globalAlpha = 1; }
+  const sea = window.SEASON ? SEASON.k : 'spring';   // pink petals in spring, falling leaves in autumn, nothing otherwise
+  if (z >= 0.55 && wx === 'clear' && day > 0.5 && (sea === 'spring' || sea === 'autumn')) { for (let i = 0; i < TOWN.grass.length; i += 9) { const p = TOWN.grass[i]; if (!vis(p.x, p.y, 120)) continue; const u = (now * 0.07 + p.p) % 1, x = p.x + u * 110 + Math.sin(now * 2.2 + p.p * 3) * 7, y = p.y - 26 + u * 60 + Math.cos(now * 1.7 + p.p) * 3;
+      ctx.globalAlpha = Math.min(1, u * 5) * (1 - u); ctx.fillStyle = sea === 'autumn' ? (i % 2 ? '#e0762a' : '#d9b43a') : i % 2 ? '#ffc4dc' : '#ffe6f0'; ctx.fillRect(Math.round(x), Math.round(y), 2, 2); } ctx.globalAlpha = 1; }
   // level-crossing gates
   if (z >= 0.45) for (const x of TOWN.xing) { if (!vis(x.x, x.y, 40)) continue; for (const sd of [-1, 1]) { const bx = x.x + x.vx * sd * 9, by = x.y + x.vy * sd * 9, px0 = Math.round(bx - x.ux * 9), py0 = Math.round(by - x.uy * 9);
       ctx.fillStyle = '#15151c'; ctx.fillRect(px0 - 1, py0 - 9, 3, 10); ctx.fillStyle = '#f4d840'; ctx.fillRect(px0, py0 - 8, 1, 8);

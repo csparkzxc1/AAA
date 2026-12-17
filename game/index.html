@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>버스 타이쿤 (시제품)</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#15151c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="버스 타이쿤">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #15151c; color: #fff;
     font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
@@ -278,6 +286,7 @@ function bootReady() {
   const sv = store.get(SAVE, null);
   { const R = RECS[SKEY()]; if (R && R.day) $('bootMsg').textContent = `준비 완료 · ${CONF.name} 최단 ${R.day}일차 · 도전 ${Object.keys(R.ch || {}).length}/4 · ${starStr(STARS[SKEY()])}`; }
   if (sv && sv.sim) { const b = $('resumeB'); b.style.display = ''; b.textContent = `이어하기 · ${sv.sim.day}일차 · ₩${won(sv.sim.money)}`; $('startB').textContent = '새로 시작'; }
+  if (window.bootExtra) bootExtra();
 }
 $('nameIn').oninput = () => { $('startB').disabled = !$('nameIn').value.trim(); };
 const SAVE = 'save_' + CITY;
@@ -349,7 +358,7 @@ function tile(lv, tx, ty) {
     t.img.onload = () => { t.ok = true; };
     t.img.src = `${CONF.base}tiles/${lv}/${key}.png`;
     m.set(key, t);
-    if (lv === 0 && m.size > 28) {                           // keep phone memory bounded
+    if (lv === 0 && m.size > (window.SEASON && SEASON.k !== 'summer' ? 14 : 28)) {                           // keep phone memory bounded
       let old = null, ok = null;
       for (const [k, v] of m) if (!old || v.used < old.used) { old = v; ok = k; }
       old.img.src = ''; m.delete(ok);
@@ -370,7 +379,7 @@ function drawMap() {
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
       const t = tile(l, tx, ty);
       if (!t.ok) { all = false; continue; }
-      if (must) ctx.drawImage(t.img, tx * T / s, ty * T / s, t.img.width / s, t.img.height / s);
+      if (must) ctx.drawImage(window.seasonImg ? seasonImg(t, l, tx, ty) : t.img, tx * T / s, ty * T / s, t.img.width / s, t.img.height / s);
     }
     return all;
   };
@@ -984,6 +993,7 @@ function draw() {
   drawLabels(px, vis);
   drawReqs(px, vis);
   drawFest(px, vis);
+  if (window.drawExtra) drawExtra(px, vis);
   drawSky(vis, px);
   drawWeather();
 }
@@ -1462,7 +1472,7 @@ function hud() {
   $('money').textContent = '₩' + won(sim.money);
   $('money').style.color = sim.money < Math.max(sim.dailyRun(), sim.runCost()) ? '#ff6b5e' : '#fff';
   $('pax').textContent = sim.today.toLocaleString() + ' / ' + C.GOAL.toLocaleString() + ' ' + starStr(sim.stars);
-  $('dayn').textContent = sim.day + '일차 ' + sim.C.WEATHER[sim.weather][1] + (sim.fest ? '🎪' : '');
+  $('dayn').textContent = sim.day + '일차 ' + (window.SEASON ? SEASON.icon : '') + sim.C.WEATHER[sim.weather][1] + (sim.fest ? '🎪' : '');
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
     if (ev.type === 'req') toast(`📋 <b>주민 요청</b><br>🏠 주거지 ↔ 🚩 ${esc(ev.q.to.name)} 버스 연결<br>보상 ₩${won(ev.q.reward)} · ${ev.q.due}일차까지<br><small>아래 주황색 칩을 누르면 위치를 보여 줍니다</small>`, 5000);
@@ -1474,7 +1484,7 @@ function hud() {
     if (ev.type === 'reqFail') toast(`⌛ 주민 요청 기한 만료<br>${esc(ev.q.to.name)} 연결이 이루어지지 않았습니다`, 4000);
     if (ev.type === 'mile') toast(`🏅 <b>하루 승객 ${ev.n.toLocaleString()}명 돌파!</b><br>시 장려금 <b style="color:#7ec454">+₩${won(ev.bonus)}</b> · 다음 목표 ${ev.next.toLocaleString()}명`, 4500);
     if (ev.type === 'day') { wrecked.clear(); const r = ev.rec, net = r.income - r.cost; saveGame();
-      toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + `<br>오늘 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + sim.fest.name + ' 축제' : ''} · 내일 ${C.WEATHER[sim.forecast][1]}${sim.festNext ? ' 🎪 ' + sim.festNext.name : ''}` + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
+      if (window.daySummary && sim.state === 'play') daySummary(r); else toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + `<br>오늘 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + sim.fest.name + ' 축제' : ''} · 내일 ${C.WEATHER[sim.forecast][1]}${sim.festNext ? ' 🎪 ' + sim.festNext.name : ''}` + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
       dropSave();
       $('overT').textContent = ev.type === 'win' ? '🎉 클리어!' : '💸 파산';
@@ -1530,7 +1540,7 @@ function panelInfo() {
     h = `<b style="color:#ff9f1a">📋 주민 요청 ${q.id}호</b> · 보상 <b>₩${won(q.reward)}</b> · ${left <= 0 ? '오늘까지' : left + '일 남음'}<br>🏠 주거지(${mark(q.from)}) ↔ 🚩 ${q.to.name}(${mark(q.to)}) · ${(q.dist / 1000).toFixed(1)}km<br><small>두 곳에서 300m 안에 정류장을 두고, 버스가 다니는 노선으로 이으면 됩니다. 환승도 됩니다.</small>`;
   } else if (sel.type === 'line') { const l = sel.line;
     h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · ${l.type === 'tram' ? '전차' : '버스'} ${l.buses}대 · ${l.loop ? (l.both ? '양방향 순환 한 바퀴' : '순환 한 바퀴') : '편도'} ${(l.path.len / 1000).toFixed(1)}km${l.plan === 'peak' ? ' · 출퇴근 집중' : ''}${l.ev ? ' · ⚡' : ''}${(l.slowF || 1) < 1 ? ' · 🚧공사 서행' : ''}<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
-      (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '');
+      (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '') + (window.lineDiag ? lineDiag(l) : '');
   } else if (sel.type === 'ops') { const l = sel.line, bs = sim.buses.filter(b => b.line === l), rest = bs.filter(b => b.rest).length, age = bs.length ? Math.max(...bs.map(b => sim.age(b))) : 0;
     h = `<b style="color:${l.color}">● ${l.no}번 운영 설정</b> · ${l.plan === 'peak' ? '출퇴근 집중 배차' : '종일 운행'}${l.ev ? ' · ⚡전기' : ''}` +
       `<br><small>출퇴근 집중: 06~10시·17~21시 외에는 버스 절반이 쉬고, 쉬는 버스는 비용의 ${Math.round(sim.restF() * 100)}%만 듭니다${rest ? ` (지금 ${rest}대 휴식)` : ''}.` +
@@ -1899,10 +1909,12 @@ function frame(t) {
   const iw = proj.image[0], ih = proj.image[1];
   cam.x = Math.max(-W / cam.z * 0.5, Math.min(iw - W / cam.z * 0.5, cam.x));
   cam.y = Math.max(-H / cam.z * 0.5, Math.min(ih - H / cam.z * 0.5, cam.y));
+  if (window.extraTick) extraTick(dt, run);
   draw(); hud();
   if (t - uiT > 300) { uiT = t; chips(); panelInfo(); if (sel && ((sel.line && !sim.lines.includes(sel.line)) || (sel.stop && !sim.stops.includes(sel.stop)))) select(null); }
   requestAnimationFrame(frame);
 }
 </script>
+<script src="extra.js"></script>
 </body>
 </html>
