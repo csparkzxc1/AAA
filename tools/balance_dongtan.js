@@ -21,7 +21,7 @@ const reinvest = reserve => s => { let best = null, bq = 25;
   for (const l of s.lines) { const q = l.stops.reduce((a, id) => a + s.stopOf(id).waiting, 0) / (l.buses + 1); if (q > bq) { bq = q; best = l; } }
   if (best && s.money >= C.TYPES[best.type || 'blue'].cost + reserve) s.addBus(best); };
 const randomStops = n => s => { let k = 0; while (k < n) { const e = s.edges[rnd() * s.edges.length | 0]; if (e.tun) continue; if (!s.addStop(e.x[0], e.y[0], 50)) k++; } };
-C.GOAL = +process.env.GOAL || 1e9; C.BUS_SPEED = +process.env.SPEED || 175; C.START_MONEY = +process.env.MONEY || 6000000;   // same overrides as the game's Dongtan entry
+C.GOAL = +process.env.GOAL || 1e9; C.BUS_SPEED = +process.env.SPEED || 188; C.START_MONEY = +process.env.MONEY || 6000000;   // same overrides as the game's Dongtan entry
 { const s = withB(new Sim(...DATA)); console.log('gateways snapped:', s.demand.filter(d => d.t === 'g').map(d => d.name).join(', '));
   for (const k in P) { const p = s.project(...P[k]), q = s.previewStop(p.x, p.y, 300); console.log(k.padEnd(10), q ? `R ${q.R | 0} O ${q.O | 0} H ${q.H | 0}` : 'no road'); } }
 for (let i = 0; i < 5; i++) play('random 6 stops, 2 lines, 3 buses', s => { randomStops(6)(s); const id = s.stops.map(o => o.id); s.addLine(id.slice(0, 3)); s.addLine(id.slice(3)); s.addBus(s.lines[0]); s.addBus(s.lines[1]); s.addBus(s.lines[0]); }, null, 8);

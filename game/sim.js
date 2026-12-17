@@ -5,7 +5,7 @@
   const C = {
     DAY_SEC: 240,          // one game day (05:00-24:00) in real seconds at 1x
     DAY_START_H: 5, DAY_END_H: 24,
-    BUS_SPEED: 110,        // metres per real second at 1x
+    BUS_SPEED: 118,        // metres per real second at 1x
     BUS_CAP: 40,
     // property: lots (100 m cells) beside your own stops can be bought; they pay rent and gain value as the stop gets busier
     LOT: { BASE: 200000, PER_W: 80000, W_MAX: 100, HEAT: 1.0, PAX: 800, RISE: 0.2, RENT: 0.025, SELL: 0.85 },
@@ -66,6 +66,7 @@
     AGE: { FREE: 5, P: 0.012, MAX: 0.2, OVERHAUL: 100000 },   // buses older than FREE days break down more; an overhaul makes them new
     EV: { COST: 250000, FUEL: 0.45 },      // electric conversion per bus, fuel bill factor
     DEPOT: { COST: 1500000, BREAK: 0.5, REST: 0.15 },   // a depot halves breakdowns and makes resting buses cheap
+    SIG: { CYCLE: 18, AMBER: 1, STOP: 9, PRIO: 0.5 },   // PRIO: bus priority, seconds a bus waits before the lights start to change for it   // traffic lights: seconds per cycle (two greens, two ambers), metres from the junction where traffic waits
     SKILL: { MAX: 6, F: 0.01, TRAIN: 50000, GAIN: 2 },   // a driver gains 1 skill a day (speed +1% each); training adds GAIN at once
     SUBWAY: { R: 150, BONUS: 0.25 },       // a stop this close to a station gets its riders plus a transfer bonus
     // places with their own rush hours, made from the named buildings: [share of an all-day hub, top n, weight = a + b x floor area, cap]
@@ -128,6 +129,12 @@
         A.adj.push(ed); B.adj.push(ed);
         return ed;
       });
+      // ---- traffic lights where three or more main roads meet: buses, trams and cars all wait at red
+      this.signals = []; this.sigAt = new Map();
+      this.nodes.forEach((n, ni) => { const arms = n.adj.filter(e => e.major && !e.tun && !e.hw && e.len > 25); if (arms.length < 3 || this.signals.some(s => Math.hypot(s.x - n.x, s.y - n.y) < 34)) return;
+        const ang = e => { const atA = this.nodes[e.a] === n, m = e.fx.length, i0 = atA ? 0 : m - 1, i1 = atA ? 1 : m - 2; return Math.atan2((e.fy[i1] - e.fy[i0]) * my, (e.fx[i1] - e.fx[i0]) * mx); };
+        const S = { ni, x: n.x, y: n.y, ph: (ni * 7919 % 1800) / 100, ref: ang(arms[0]), arms, ang };
+        if (new Set(arms.map(e => this.sigAxis(S, ang(e)))).size > 1) { this.signals.push(S); this.sigAt.set(Math.round(n.x) + ':' + Math.round(n.y), S); } });
       // ---- demand
       this.demand = demand.points.map(p => ({ t: p.t, w: p.w, w0: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
       // gateways: where commuters from outside the map can be picked up by red (express) lines
@@ -540,6 +547,9 @@
     noPath(type) { const w = C.TYPES[type].minW; return w ? `${C.TYPES[type].name} 궤도는 보라색으로 표시된 큰길(폭 ${w}m 이상)에만 놓을 수 있습니다` : '도로로 연결할 수 없습니다'; }
     /** can a line of this type stop here / run along this road? */
     fits(e, type) { return e.w >= (C.TYPES[type].minW || 0) && !(e.hw && type !== 'red'); }
+    /** which of a junction's two directions a bearing belongs to, and that direction's light now: 2 green, 1 amber, 0 red */
+    sigAxis(S, a) { return Math.abs(Math.cos(a - S.ref)) > 0.707 ? 0 : 1; }
+    sigState(S, axis) { const G = (C.SIG.CYCLE - 2 * C.SIG.AMBER) / 2, p = (this.t + S.ph) % C.SIG.CYCLE, on = p < G + C.SIG.AMBER ? 0 : 1, q = on ? p - G - C.SIG.AMBER : p; return on !== axis ? 0 : q < G ? 2 : 1; }
     buildPath(ids, type = 'blue') {
       const pts = [], stopD = [0]; let off = 0;
       for (let i = 1; i < ids.length; i++) {
@@ -548,7 +558,10 @@
         for (let k = pts.length ? 1 : 0; k < r.pts.length; k++) pts.push({ x: r.pts[k].x, y: r.pts[k].y, fy: r.pts[k].fy, d: off + r.pts[k].d, tun: r.pts[k].tun, hw: r.pts[k].hw });
         off += r.len; stopD.push(off);
       }
-      return { pts, stopD, len: off };
+      const sig = [], A = (S, p, q) => this.sigAxis(S, Math.atan2((q.fy - p.fy) * this.my, (q.x - p.x) * this.mx));       // the lights this path drives through
+      for (let k = 1; k < pts.length - 1; k++) { const S = this.sigAt.get(Math.round(pts[k].x) + ':' + Math.round(pts[k].y)); if (!S || pts[k].tun || (sig.length && sig[sig.length - 1].d === pts[k].d)) continue;
+        if (pts[k - 1].d === pts[k].d || pts[k + 1].d === pts[k].d) continue; sig.push({ d: pts[k].d, S, fwd: A(S, pts[k - 1], pts[k]), back: A(S, pts[k + 1], pts[k]) }); }
+      return { pts, stopD, len: off, sig };
     }
 
     /** a stop list that ends on its first stop again is a loop line: buses keep circling one way */
@@ -884,7 +897,14 @@
           b.halt = false;
           if (L.loop && b.dir < 0 && b.idx === 0) { b.idx = L.stops.length; b.d = P.len; }      // a loop run backwards: wrap to the far end
           const target = P.stopD[b.idx + b.dir];
-          b.d += b.dir * C.BUS_SPEED * this.T(L).speed * (this.T(L).track ? this.railF : this.speedF) * sk * slow * (b.hw ? this.hwOf(L.type) || 1 : 1) * dt;
+          const step = C.BUS_SPEED * this.T(L).speed * (this.T(L).track ? this.railF : this.speedF) * sk * slow * (b.hw ? this.hwOf(L.type) || 1 : 1) * dt;
+          b.sig = false;
+          if (P.sig) for (const g of P.sig) { const gap = (g.d - b.d) * b.dir - C.SIG.STOP;            // metres to this light's stop line
+            if (gap < -0.05 || gap >= step || gap > (target - b.d) * b.dir) continue;                         // already past it, not reached this step, or the next stop comes first
+            if (this.sigState(g.S, b.dir > 0 ? g.fwd : g.back) !== 2) { b.d += b.dir * Math.max(0, gap); b.sig = true; const ax = b.dir > 0 ? g.fwd : g.back, G = (C.SIG.CYCLE - 2 * C.SIG.AMBER) / 2;
+              b.sigW = (b.sigW || 0) + dt;                                                                 // bus priority: the cross traffic gets its amber early
+              if (b.sigW > C.SIG.PRIO && this.sigState(g.S, 1 - ax) === 2) g.S.ph = ((((ax ? G : 2 * G + C.SIG.AMBER) - this.t) % C.SIG.CYCLE) + C.SIG.CYCLE) % C.SIG.CYCLE; } break; }
+          if (!b.sig) { b.d += b.dir * step; b.sigW = 0; }
           if ((b.dir > 0 && b.d >= target) || (b.dir < 0 && b.d <= target)) { b.d = target; b.idx += b.dir; if (L.loop && b.idx >= L.stops.length) { b.idx = 0; b.d = 0; } this.arrive(b); }
         }
         this.place(b);

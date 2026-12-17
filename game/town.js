@@ -48,14 +48,11 @@ function townInit() {
   TOWN.markets = TOWN.markets.slice(0, 40);
   for (let k = 0; k < TOWN.grass.length && TOWN.pets.length < 60; k += 37) { const g = TOWN.grass[k]; if (!bldAt(g.x, g.y)) TOWN.pets.push({ x: g.x, y: g.y, p: h1(k) * 50, c: ['#8a5a2a', '#f4f4f0', '#2b2b33', '#e88a2c', '#b4b4bc'][k % 5], cat: k % 3 === 0 }); }
   for (let k = 0; k < WATER.length && TOWN.ducks.length < 40; k += 11) { const w = WATER[k]; if (wet(w.x, w.y) && !openWater(w.x, w.y, 70) && !bldAt(w.x, w.y) && !TOWN.ducks.some(o => Math.hypot(o.x - w.x, o.y - w.y) < 90)) TOWN.ducks.push({ x: w.x, y: w.y, p: h1(k) * 40 }); }
-  // traffic lights where three or more main roads meet
-  sim.nodes.forEach((n, ni) => { const arms = n.adj.filter(e => e.major && !e.tun && !e.hw && e.len > 25); if (arms.length < 3 || TOWN.sig.some(s => Math.hypot(s.x - n.x, s.y - n.y) < 34)) return;
-    const S = { x: n.x, y: n.y, ph: h1(ni) * 18, arms: [] }; let ref = null;
-    for (const e of arms) { const atA = sim.nodes[e.a] === n, m = e.x.length, i0 = atA ? 0 : m - 1, i1 = atA ? 1 : m - 2;
-      const a = Math.atan2((e.fy[i1] - e.fy[i0]) * sim.my, (e.fx[i1] - e.fx[i0]) * sim.mx); if (ref === null) ref = a;
-      const axis = Math.abs(Math.cos(a - ref)) > 0.707 ? 0 : 1, dx = e.x[i1] - e.x[i0], dy = e.y[i1] - e.y[i0], l = Math.hypot(dx, dy) || 1, far = Math.min(l * 0.9, 13 / sim.mx);
-      const arm = { S, axis, x: n.x + dx / l * far - dy / l * 7, y: n.y + dy / l * far + dx / l * 3.5 }; S.arms.push(arm); (e.sg || (e.sg = {}))[atA ? 'a' : 'b'] = arm; }
-    if (new Set(S.arms.map(a => a.axis)).size > 1) TOWN.sig.push(S); else for (const e of arms) e.sg = undefined; });
+  // traffic lights: the rules own them (buses wait too); here each arm gets a post beside its road
+  for (const S0 of sim.signals) { const n = sim.nodes[S0.ni], S = { S0, x: n.x, y: n.y, arms: [] };
+    for (const e of S0.arms) { const atA = sim.nodes[e.a] === n, m = e.x.length, i0 = atA ? 0 : m - 1, i1 = atA ? 1 : m - 2, dx = e.x[i1] - e.x[i0], dy = e.y[i1] - e.y[i0], l = Math.hypot(dx, dy) || 1, far = Math.min(l * 0.9, 13 / sim.mx);
+      const arm = { S, axis: sim.sigAxis(S0, S0.ang(e)), x: n.x + dx / l * far - dy / l * 7, y: n.y + dy / l * far + dx / l * 3.5 }; S.arms.push(arm); (e.sg || (e.sg = {}))[atA ? 'a' : 'b'] = arm; }
+    TOWN.sig.push(S); }
   // level crossings: where a road meets a line that trains use
   const used = new Set(trains.map(t => t.r)), X = [];
   for (const r of used) { const P = r.P; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
@@ -113,7 +110,7 @@ function townHold(c, dt) {
   if (e.xg) for (const x of e.xg) { if (!x.shut) continue; const gap = (x.d - c.d) * c.dir; if (gap > 5 && gap < 14) return 0; }
   return 1;
 }
-const sigState = arm => { const p = (TOWN.sigT + arm.S.ph) % 18, g = p < 8 ? 0 : p < 9 ? -1 : p < 17 ? 1 : -2; return g === arm.axis ? 2 : (g === -1 && arm.axis === 0) || (g === -2 && arm.axis === 1) ? 1 : 0; };   // 2 green, 1 amber, 0 red
+const sigState = arm => sim.sigState(arm.S.S0, arm.axis);   // 2 green, 1 amber, 0 red
 /** the vehicles that are not ordinary cars */
 function townCar(c) {
   const S = CAR.S, x = Math.round(c.x), y = Math.round(c.y), now = performance.now() / 1000;
