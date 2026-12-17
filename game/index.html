@@ -205,6 +205,7 @@
 <div id="over"><div><h1 id="overT"></h1><p id="overP"></p><button id="overNext" style="display:none;margin-bottom:8px"></button><button id="overKeep" style="display:none;margin-bottom:8px">계속 운영하기</button><br><button onclick="location.reload()">다시 하기</button></div></div>
 
 <script src="sim.js"></script>
+<script src="town.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -475,6 +476,7 @@ function carsUpdate(real, dt) {
     for (let tries = 0; cars.length < want && near.length && tries < 400; tries++) {
       const e = near[Math.random() * near.length | 0]; if (!e.major && Math.random() > 0.25) continue;
       const c = { e, d: Math.random() * e.len, dir: Math.random() < 0.5 ? 1 : -1, sp: 70 + Math.random() * 50, col: CAR.COLS[Math.random() * CAR.COLS.length | 0] };
+      if (!townKind(c, e)) continue;
       carPlace(c); cars.push(c);
     }
   }
@@ -484,7 +486,8 @@ function carsUpdate(real, dt) {
   for (const a of lead.values()) if (a.length > 1) { a.sort((p, q) => (q.d - p.d) * p.dir);
     for (let i = 1; i < a.length; i++) { const gap = Math.abs(a[i - 1].d - a[i].d); a[i].slow = gap < 7 ? 0 : gap < 16 ? (gap - 7) / 9 : 1; } }
   for (const c of cars) {
-    c.d += c.dir * c.sp * dt * (c.slow === undefined ? 1 : c.slow); c.slow = undefined;
+    const em = c.kind === 'amb' || c.kind === 'fire' || c.kind === 'pol';                                      // emergency vehicles do not wait
+    c.d += c.dir * c.sp * dt * (em ? 1 : (c.slow === undefined ? 1 : c.slow) * townHold(c, dt)); c.slow = undefined;
     for (let hop = 0; hop < 3 && (c.d < 0 || c.d > c.e.len); hop++) {      // at a junction: pick another road, main roads preferred
       const over = c.d < 0 ? -c.d : c.d - c.e.len, ni = c.d < 0 ? c.e.a : c.e.b, opts = sim.nodes[ni].adj.filter(e => e !== c.e);      // tunnels too: the car drives through unseen
       if (!opts.length) { c.dir = -c.dir; c.d = c.d < 0 ? over : c.e.len - over; continue; }
@@ -620,7 +623,7 @@ function drawCars() {
   const S = CAR.S, x0 = cam.x - S, y0 = cam.y - S, x1 = cam.x + W / cam.z + S, y1 = cam.y + H / cam.z + S;
   cars.sort((a, b) => a.fy - b.fy);
   for (const c of cars) { if (c.e.tun || c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1 || hidden(c.x, c.y - 1, c.fy)) continue;
-    ctx.drawImage(carSprite(c.col, c.ang), c.x - S / 2, c.y - S / 2 - 2); }
+    if (c.kind) townCar(c); else ctx.drawImage(carSprite(c.col, c.ang), c.x - S / 2, c.y - S / 2 - 2); }
 }
 
 // ---- mini map: land use of every building, lines, stops and the current view
@@ -905,11 +908,13 @@ function draw() {
   const selLine = sel && sel.type === 'line' ? sel.line : null;
   drawRailRoads(vis);
   drawRails();
+  drawTownGround(vis, px);
   drawTrains();
   drawBoats();
   drawCars();
   drawPeds();
   drawNight(vx0, vy0, vx1, vy1, px);
+  drawTownGlow(vis, px);
   lanes();
   for (const l of sim.lines) if (l !== selLine && l !== editing) pathStroke(l.path, l.color, mode === "bus" ? 6 : 4, true, l.type === 'tram');
   if (selLine && selLine !== editing) pathStroke(selLine.path, selLine.color, 8, true, selLine.type === 'tram');
@@ -955,6 +960,7 @@ function draw() {
   }
 
   drawQueues(vis);
+  drawTownTop(vis, px);
   // waiting counts above the stops
   ctx.font = `bold ${12 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.globalAlpha = 1;
@@ -1057,10 +1063,11 @@ function drawNight(vx0, vy0, vx1, vy1, px) {
     ctx.fillStyle = '#ff4030'; ctx.fillRect(c.x - dx * 4 - 1, c.y - 3 - dy * 4, 2, 2);
   }
   const late = sim.hour > 22 ? (sim.hour - 22) / 2 * 0.55 : sim.hour < 7 ? 0.7 : 0;    // people go to bed
-  const r = Math.max(2, 1.6 * px), k = (n.dark - 0.15) / 0.85, skip = cam.z < 0.3 ? 3 : cam.z < 0.55 ? 2 : 1;
+  const tvT = performance.now() / 180, r = Math.max(2, 1.6 * px), k = (n.dark - 0.15) / 0.85, skip = cam.z < 0.3 ? 3 : cam.z < 0.55 ? 2 : 1;
   ctx.globalAlpha = Math.min(1, 0.35 + k);
   for (let i = 0; i < LIGHTS.length; i += skip) { const l = LIGHTS[i];
     if (l.x < vx0 || l.x > vx1 || l.y < vy0 || l.y > vy1 || l.on > k || l.off < late) continue;
+    if (l.c === '#bfe3ff' && h1(i + Math.floor(tvT)) < 0.35) continue;   // a television flickers behind the blue ones
     ctx.fillStyle = l.c; ctx.fillRect(l.x, l.y, r, r * 1.3); }
   ctx.globalAlpha = 1;
 }
@@ -1195,7 +1202,7 @@ function makeWater() {   // glint points: blue pixels of the coarse tiles that a
     im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
       const d = g.getImageData(0, 0, im.width, im.height).data;
       for (let y = 2; y < im.height; y += 5) for (let x = 2 + (y % 2) * 2; x < im.width; x += 5) { const i = (y * im.width + x) * 4, r = d[i], gg = d[i + 1], b = d[i + 2];
-        if (b > 140 && b > r + 60 && b > gg + 28 && WATER.length < 9000) WATER.push({ x: (tx * T + x) / L.scale, y: (ty * T + y) / L.scale, p: Math.random() * 6.28 }); }
+        if (b > 140 && b > r + 60 && b > gg + 28 && WATER.length < 9000) WATER.push({ x: (tx * T + x) / L.scale, y: (ty * T + y) / L.scale, p: Math.random() * 6.28 }); else townGreen(r, gg, b, (tx * T + x) / L.scale, (ty * T + y) / L.scale); }
       for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) { const i = (y * im.width + x) * 4, b = d[i + 2]; if (d[i] === 21 && d[i + 1] === 21 && b === 28) { const gx = tx * T + x, gy = ty * T + y; if (gx < WMASK.w && gy < WMASK.h) WMASK.a[gy * WMASK.w + gx] = 2; continue; } if (b > 120 && b > d[i] + 45 && b > d[i + 1] + 20) { const gx = tx * T + x, gy = ty * T + y; if (gx < WMASK.w && gy < WMASK.h) { WMASK.a[gy * WMASK.w + gx] = 1; WMASK.n++; } } }
       WMASK.ready++;
       c.width = c.height = 0; };
@@ -1887,7 +1894,7 @@ function frame(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000 || 0); lastT = t;
   const run = !window.PAUSED && !window.INC && !infoTab && started;
   if (run) sim.update(dt * speed);
-  if (sim) { carsUpdate(dt, run ? dt * speed : 0); pedsUpdate(dt, run ? dt * speed : 0); }
+  if (sim) { townTick(dt, run ? dt * speed : 0); carsUpdate(dt, run ? dt * speed : 0); pedsUpdate(dt, run ? dt * speed : 0); }
   if (t - MINI.t > 250) { MINI.t = t; drawMini(); }
   const iw = proj.image[0], ih = proj.image[1];
   cam.x = Math.max(-W / cam.z * 0.5, Math.min(iw - W / cam.z * 0.5, cam.x));
