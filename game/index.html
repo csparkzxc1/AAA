@@ -359,14 +359,14 @@ function tile(lv, tx, ty) {
   const key = tx + '_' + ty, m = tiles[lv];
   let t = m.get(key);
   if (!t) {
-    t = { img: new Image(), ok: false, used: 0 };
+    t = { img: new Image(), ok: false, used: performance.now() };
     t.img.onload = () => { t.ok = true; };
     t.img.src = `${CONF.base}tiles/${lv}/${key}.png`;
     m.set(key, t);
     if (lv === 0 && m.size > (window.SEASON && SEASON.k !== 'summer' ? 14 : 28)) {                           // keep phone memory bounded
       let old = null, ok = null;
-      for (const [k, v] of m) if (!old || v.used < old.used) { old = v; ok = k; }
-      old.img.src = ''; m.delete(ok);
+      for (const [k, v] of m) if (v !== t && (!old || v.used < old.used)) { old = v; ok = k; }   // never the tile just asked for: it would be dropped before it loads
+      if (old) { old.img.onload = null; old.img.src = ''; if (old.cv) old.cv.width = old.cv.height = 0; m.delete(ok); }
     }
   }
   t.used = performance.now();
