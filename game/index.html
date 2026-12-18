@@ -53,7 +53,7 @@
   #pBtns button.ty small { font-weight: 500; }
   .pos { color: #7ec454; } .neg { color: #ff6b5e; }
   #menu { flex: 0 0 40px; height: 44px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-weight: 800; font-size: 12px; padding: 0; }
-  #info { position: fixed; inset: 0; display: none; flex-direction: column; background: #15151c; font-size: 13px; line-height: 1.5; }
+  #info { position: fixed; inset: 0; z-index: 5; display: none; flex-direction: column; background: #15151c; font-size: 13px; line-height: 1.5; }
   #infoH { display: flex; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px; background: #2b2b33; }
   #infoH button { flex: 1; height: 42px; border: 0; border-radius: 8px; background: #4a4a55; color: #fff; font-size: 14px; font-weight: 800; }
   #infoH button.on { background: #f4d840; color: #15151c; }
@@ -116,7 +116,9 @@
   .days div { flex: 1; text-align: center; font-size: 10px; color: #b4b4bc; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
   .days i { display: block; border-radius: 3px 3px 0 0; min-height: 2px; }
   #boot { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
-    padding: 24px; background: #15151c; text-align: center; transition: opacity .35s; }
+    padding: 24px; background: linear-gradient(rgba(21,21,28,.45), rgba(21,21,28,.62) 30%, rgba(21,21,28,.86)); text-align: center; transition: opacity .35s; }
+  #boot .sub, #boot #bootMsg, #boot #diffMsg, #boot #slotMsg, #nameForm label, #nameRow b { color: #f1f1f4; text-shadow: 0 1px 2px #000, 0 0 6px #000; }
+  body.boot #top, body.boot #bottom, body.boot #hint, body.boot #mini, body.boot #miniT, body.boot #chips, body.boot #panel, body.boot #toast, body.boot .sideB, body.boot #tut { visibility: hidden; }
   #boot h1 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -1px; line-height: 1.15; } #boot h1 span { color: #f4d840; }
   #boot .sub { color: #b4b4bc; font-size: 13px; margin-top: -6px; }
   #road { position: relative; width: min(320px, 86vw); height: 54px; overflow: hidden; border-radius: 8px; background: #2b2b33; image-rendering: pixelated; }
@@ -169,8 +171,9 @@
   #over p { margin: 6px 0 14px; font-size: 14px; line-height: 1.5; white-space: pre-line; }
   #over button { height: 48px; padding: 0 24px; border: 0; border-radius: 8px; background: #f4d840; font-weight: 800; font-size: 16px; }
 </style>
+<link rel="stylesheet" href="theme.css">
 </head>
-<body>
+<body class="boot">
 <canvas id="cv"></canvas>
 <div id="top">
   <div class="cell"><small id="boss">자금</small><span id="money">-</span></div>
@@ -276,7 +279,7 @@ for (const [k, D] of Object.entries(BusSim.C.DIFF)) { const b = document.createE
 diffUI();
 
 // ---------------------------------------------------------------- loading
-let started = false, boss = '';
+let started = false, boss = '', HOME = null;   // HOME: where the camera starts; the title screen drifts around it
 const esc = t => t.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const sir = () => esc(boss) + ' 사장님';
 const boot = { done: 0, total: 5, step(msg) { this.done++; $('bar').firstChild.style.width = Math.min(100, this.done / this.total * 100) + '%'; if (msg) $('bootMsg').textContent = msg; } };
@@ -296,6 +299,7 @@ function begin(resumed) {
   try { localStorage.setItem('bossName', boss); } catch (e) {}
   $('nameIn').blur(); $('boss').textContent = boss + ' 사장님' + (DIFF === 'normal' ? '' : ' · ' + sim.D.name);
   $('boot').style.opacity = 0; setTimeout(() => { $('boot').style.display = 'none'; }, 380);
+  if (HOME) { cam.z = HOME.z; lookAt(HOME.x, HOME.y); } document.body.classList.remove('boot');
   started = true; setMode(null);
   if (resumed) toast(`<b>${sir()}</b>, 다시 오셨군요.<br>${CONF.name} ${sim.day}일차 · 자금 ₩${won(sim.money)}에서 이어갑니다.<br>버스는 종점에서 다시 출발합니다.`, 5000);
   else toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.money)}으로 하루 승객 ${sim.C.GOAL.toLocaleString()}명에 도전하세요.<br>${CONF.intro}` + (startBonus() ? `<br><small>다른 도시에서 모은 ★ 덕분에 진출 지원금 +₩${won(startBonus())}</small>` : ''), 7000);
@@ -334,7 +338,7 @@ Promise.all(['projection', 'roads', 'demand'].map(n => fetch(CONF.base + 'data/'
   draftType = CONF.types[0];
   resize();
   cam.z = Math.max(0.35, Math.min(W, H) / 1500);
-  cam.x = c.x - W / cam.z / 2; cam.y = c.y - H / cam.z / 2;
+  cam.x = c.x - W / cam.z / 2; cam.y = c.y - H / cam.z / 2; HOME = { x: c.x, y: c.y, z: cam.z };
   const C = sim.C;
   $('bStopS').textContent = '₩' + won(C.STOP_COST);
   if (CONF.types.includes('tram')) $('bBus').firstChild.textContent = '버스·전차';
@@ -1001,6 +1005,7 @@ function draw() {
 
 /** how dark it is (0 day .. 1 deep night) and how much of a sunset glow there is, from the game clock */
 function nightOf(h) {
+  if (!started) return { dark: 0, glow: 0 };   // the title screen shows the town in daylight
   const up = (a, b) => Math.max(0, Math.min(1, (h - a) / (b - a)));
   return { dark: h < 12 ? 1 - up(5, 6.6) : up(17.8, 20.2), glow: h < 12 ? (1 - up(5.6, 7.2)) * up(5, 5.6) : up(17, 18.4) * (1 - up(18.8, 20.2)) };
 }
@@ -1944,6 +1949,7 @@ function frame(t) {
   if (sim) { townTick(dt, run ? dt * speed : 0); carsUpdate(dt, run ? dt * speed : 0); pedsUpdate(dt, run ? dt * speed : 0); }
   if (t - MINI.t > 250) { MINI.t = t; drawMini(); }
   const iw = proj.image[0], ih = proj.image[1];
+  if (!started && HOME) { cam.z = HOME.z * 1.25; lookAt(HOME.x + Math.cos(t / 16000) * 420, HOME.y + Math.sin(t / 16000) * 210); }   // title screen: slow orbit over the town
   cam.x = Math.max(-W / cam.z * 0.5, Math.min(iw - W / cam.z * 0.5, cam.x));
   cam.y = Math.max(-H / cam.z * 0.5, Math.min(ih - H / cam.z * 0.5, cam.y));
   if (window.extraTick) extraTick(dt, run);
