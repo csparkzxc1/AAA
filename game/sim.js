@@ -607,12 +607,53 @@
       for (const id of line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== line); }
       line.stops = ids.slice(); line.path = path; line.loop = loop; if (!loop) line.both = false;
       for (const id of ids) this.stopOf(id).lines.push(line);
-      let k = 0;
+      const keep = new Set(ids); let k = 0;
       for (const b of this.buses) if (b.line === line) {
-        const atEnd = !loop && k % 2 === 1, at = loop ? Math.floor(vdc(line.both ? k >> 1 : k) * ids.length) : atEnd ? ids.length - 1 : 0; k++;
-        b.idx = at; b.dir = (atEnd || (loop && line.both && (k - 1) % 2 === 1)) ? -1 : 1; b.d = path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0; b.out = null; b.rest = false;
+        const kk = k++;
+        if (loop && !line.both) b.dir = 1;
+        if (!b.out && !b.rest && b.fy !== undefined && this.rejoin(b, path)) {                       // carries on from where it is, with its riders
+          for (const [dest, n] of b.pax) if (!keep.has(dest)) { b.load -= n; b.pax.delete(dest); }   // riders for a stop that left the line get off
+          b.xfer = b.xfer.filter(g => keep.has(g.at) || ((b.load -= g.n), false));
+          continue;
+        }
+        const atEnd = !loop && kk % 2 === 1, at = loop ? Math.floor(vdc(line.both ? kk >> 1 : kk) * ids.length) : atEnd ? ids.length - 1 : 0;
+        b.idx = at; b.dir = (atEnd || (loop && line.both && kk % 2 === 1)) ? -1 : 1; b.d = path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0; b.out = null; b.rest = false;
       }
       this.rebuildPairs();
+      return null;
+    }
+
+    /** put a bus on the nearest point of its line's new path, still heading the way it was; false when the new path is nowhere near it */
+    rejoin(b, path) {
+      const P = path.pts, D = path.stopD; let best = 1e12, bd = 0;
+      for (let i = 1; i < P.length; i++) { const A = P[i - 1], B = P[i], ax = (B.x - A.x) * this.mx, ay = (B.fy - A.fy) * this.my, px = (b.x - A.x) * this.mx, py = (b.fy - A.fy) * this.my, L2 = ax * ax + ay * ay;
+        const f = L2 ? clamp((px * ax + py * ay) / L2, 0, 1) : 0, q = (px - ax * f) ** 2 + (py - ay * f) ** 2; if (q < best) { best = q; bd = A.d + (B.d - A.d) * f; } }
+      if (best > 120 * 120) return false;
+      let i;
+      if (b.dir > 0) { i = 0; while (i + 1 < D.length && D[i + 1] <= bd) i++; i = Math.min(i, D.length - 2); }
+      else { i = D.length - 1; while (i > 0 && D[i - 1] >= bd) i--; i = Math.max(i, 1); }
+      b.idx = i; b.d = bd; b.dwell = 0; return true;
+    }
+    /** what the line gains from one more stop at each position: extra road length (first entry = before the first stop) */
+    insertCosts(ids, id, type, closed) {
+      const S = i => this.stopOf(i), T = C.TYPES[type], len = (a, b) => { const r = this.route(S(a), S(b), T.pen, T.minW || 0, this.hwOf(type)); return r ? r.len : Infinity; }, out = [];
+      for (let i = 0; i <= ids.length; i++) {
+        const a = i ? ids[i - 1] : closed ? ids[ids.length - 1] : null, b = i < ids.length ? ids[i] : closed ? ids[0] : null;
+        if (closed && i === 0) { out.push(Infinity); continue; }
+        out.push(a === null ? len(id, b) : b === null ? len(a, id) : len(a, id) + len(id, b) - len(a, b));
+      }
+      return out;
+    }
+    /** move one bus (the newest) from a line to another line of the same kind: no sale, no purchase */
+    moveBus(from, to) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      if (from === to || from.type !== to.type) return '같은 종류의 노선으로만 옮길 수 있습니다';
+      if (!!from.ev !== !!to.ev) return '전기버스 노선과 일반 노선 사이에는 옮길 수 없습니다';
+      let i = this.buses.length - 1; while (i >= 0 && this.buses[i].line !== from) i--;
+      if (i < 0) return '이 노선에 버스가 없습니다';
+      const b = this.buses[i], n = to.stops.length, atEnd = !to.loop && to.buses % 2 === 1, at = to.loop ? Math.floor(vdc(to.both ? to.buses >> 1 : to.buses) * n) : atEnd ? n - 1 : 0;
+      b.line = to; b.idx = at; b.dir = (atEnd || (to.both && to.buses % 2 === 1)) ? -1 : 1; b.d = to.path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0; b.out = null; b.rest = false; b.k = to.buses;
+      from.buses--; to.buses++;
       return null;
     }
 

@@ -165,7 +165,9 @@ function drawExtra(px, vis) {
     }
     ctx.globalAlpha = 1;
   }
-  const l = sel && (sel.type === 'line' || sel.type === 'ops') && sel.line;
+  if (editing && editPick !== null) { const s = sim.stopOf(editPick);                                   // the stop picked for moving
+    if (s) { const r = (15 + 3 * Math.sin(performance.now() / 160)) * px; ctx.lineWidth = 5 * px; ctx.strokeStyle = '#15151c'; ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 7); ctx.stroke(); ctx.lineWidth = 3 * px; ctx.strokeStyle = '#f4d840'; ctx.stroke(); } }
+  const l = sel && (sel.type === 'line' || sel.type === 'ops' || sel.type === 'retype' || sel.type === 'move') && sel.line;
   if (l && sim.lines.includes(l)) {
     const cap = sim.T(l).cap; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${11 * px}px sans-serif`;
     for (const id of new Set(l.stops)) { const s = sim.stopOf(id); if (!s || !vis(s.x, s.y, 80)) continue;
