@@ -396,20 +396,21 @@ function drawMap() {
 // Isometric box bus, pre-rendered for 16 headings per line colour (roof = line colour,
 // silver body with a blue flash, dark window band, white roof unit, head / tail lights).
 const BUS = { N: 16, S: 48, L: 26, Wd: 7, Ht: 8 };
-function busSprite(color, ang, tram) {
-  const N = BUS.N, i = ((Math.round(ang / (2 * Math.PI) * N) % N) + N) % N, key = color + i + (tram ? 't' : ''), BL = tram ? 40 : BUS.L;
+function busSprite(color, ang, tram, dd) {
+  const N = BUS.N, i = ((Math.round(ang / (2 * Math.PI) * N) % N) + N) % N, gold = !!(sim && sim.livery), key = color + i + (tram ? 't' : '') + (gold ? 'g' : '') + (dd ? 'd' : ''), BL = tram ? 40 : BUS.L;
   if (busSprites[key]) return busSprites[key];
   const c = document.createElement('canvas'); c.width = c.height = BUS.S;
   const g = c.getContext('2d'), a = i / N * 2 * Math.PI, ky = proj.ky, o = BUS.S / 2;
   const fx = Math.cos(a), fy = Math.sin(a) * ky, sx = -Math.sin(a), sy = Math.cos(a) * ky;
   // point in bus space: u along the body (-1..1), v across (-1..1), z height (0..1)
-  const P = (u, v, z) => [o + u * BL / 2 * fx + v * BUS.Wd / 2 * sx, o + 5 + u * BL / 2 * fy + v * BUS.Wd / 2 * sy - z * BUS.Ht];
+  const P = (u, v, z) => [o + u * BL / 2 * fx + v * BUS.Wd / 2 * sx, o + 5 + u * BL / 2 * fy + v * BUS.Wd / 2 * sy - z * BUS.Ht * (dd ? 1.75 : 1)];
   const quad = (col, ...p) => { g.fillStyle = col; g.beginPath(); p.forEach((q, k) => k ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); };
   quad('#1c1c24', P(-1.12, -1.3, 0), P(1.12, -1.3, 0), P(1.12, 1.3, 0), P(-1.12, 1.3, 0));          // dark base under the bus
   const side = v => {                                                                            // long side at v = +-1
     quad('#d6d6dc', P(-1, v, 0.12), P(1, v, 0.12), P(1, v, 0.5), P(-1, v, 0.5));
     quad('#3474c8', P(-0.75, v, 0.14), P(-0.35, v, 0.14), P(-0.2, v, 0.48), P(-0.6, v, 0.48));
-    quad('#15151c', P(-1, v, 0.5), P(1, v, 0.5), P(1, v, 0.86), P(-1, v, 0.86));
+    if (dd) { quad('#15151c', P(-1, v, 0.3), P(1, v, 0.3), P(1, v, 0.5), P(-1, v, 0.5)); quad(color, P(-1, v, 0.5), P(1, v, 0.5), P(1, v, 0.62), P(-1, v, 0.62)); quad('#15151c', P(-1, v, 0.62), P(1, v, 0.62), P(1, v, 0.88), P(-1, v, 0.88)); }   // two decks of windows
+    else quad('#15151c', P(-1, v, 0.5), P(1, v, 0.5), P(1, v, 0.86), P(-1, v, 0.86));
     quad(color, P(-1, v, 0.86), P(1, v, 0.86), P(1, v, 1), P(-1, v, 1));
     if (tram) { quad('#15151c', P(-0.04, v, 0.1), P(0.04, v, 0.1), P(0.04, v, 1), P(-0.04, v, 1)); return; }          // low skirt, joint between the two cars
     quad('#15151c', P(-0.72, v, 0), P(-0.5, v, 0), P(-0.5, v, 0.2), P(-0.72, v, 0.2));
@@ -418,6 +419,7 @@ function busSprite(color, ang, tram) {
   const end = u => {                                                                             // front (u = 1) or rear (u = -1)
     quad('#d6d6dc', P(u, -1, 0.12), P(u, 1, 0.12), P(u, 1, 0.45), P(u, -1, 0.45));
     quad(u > 0 ? '#2b2b33' : '#15151c', P(u, -0.85, 0.45), P(u, 0.85, 0.45), P(u, 0.85, 0.88), P(u, -0.85, 0.88));
+    if (dd) quad(color, P(u, -1, 0.5), P(u, 1, 0.5), P(u, 1, 0.62), P(u, -1, 0.62));
     quad(color, P(u, -1, 0.88), P(u, 1, 0.88), P(u, 1, 1), P(u, -1, 1));
     const lamp = u > 0 ? '#f4d840' : '#ff3b30';
     quad(lamp, P(u, -0.95, 0.15), P(u, -0.6, 0.15), P(u, -0.6, 0.38), P(u, -0.95, 0.38));
@@ -426,6 +428,7 @@ function busSprite(color, ang, tram) {
   if (sy > 0.01) side(1); else if (sy < -0.01) side(-1);          // only the faces turned towards the camera
   if (fy > 0.01) end(1); else if (fy < -0.01) end(-1);
   quad(color, P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1));                                 // roof
+  if (gold) { quad('#f5c83a', P(-1, -0.3, 1), P(1, -0.3, 1), P(1, 0.3, 1), P(-1, 0.3, 1)); quad('#fff3b0', P(0.55, -0.3, 1), P(0.8, -0.3, 1), P(0.8, 0.3, 1), P(0.55, 0.3, 1)); }   // stamp-set livery: a gold roof band
   if (tram) {                                                                                   // joint, two roof boxes and a pantograph
     quad('#15151c', P(-0.04, -1, 1.02), P(0.04, -1, 1.02), P(0.04, 1, 1.02), P(-0.04, 1, 1.02));
     quad('#f4f4f0', P(-0.8, -0.5, 1.1), P(-0.35, -0.5, 1.1), P(-0.35, 0.5, 1.1), P(-0.8, 0.5, 1.1));
@@ -854,7 +857,7 @@ function pathStroke(path, color, w, lane, rail) {
 const clipCv = document.createElement('canvas'); clipCv.width = clipCv.height = BUS.S;
 const clipG = clipCv.getContext('2d', { willReadFrequently: true });
 function drawBus(b, k) {
-  const sp = busSprite(b.line.color, b.ang || 0, b.line.type === 'tram'), S = BUS.S, x0 = b.x - S / 2 * k, y0 = b.y - (S / 2 + 5) * k;
+  const sp = busSprite(b.line.color, b.ang || 0, b.line.type === 'tram', b.dd), S = BUS.S, x0 = b.x - S / 2 * k, y0 = b.y - (S / 2 + 5) * k;
   let src = sp;
   if (occ) {
     clipG.clearRect(0, 0, S, S); clipG.drawImage(sp, 0, 0);
@@ -1548,7 +1551,7 @@ function panelInfo() {
     h = `<b style="color:${l.color}">● ${l.no}번 ${sim.T(l).name}</b> 정류장 ${l.stops.length}개 · ${l.type === 'tram' ? '전차' : '버스'} ${l.buses}대 · ${l.loop ? (l.both ? '양방향 순환 한 바퀴' : '순환 한 바퀴') : '편도'} ${(l.path.len / 1000).toFixed(1)}km${l.plan === 'peak' ? ' · 출퇴근 집중' : ''}${l.ev ? ' · ⚡' : ''}${(l.slowF || 1) < 1 ? ' · 🚧공사 서행' : ''}<br>오늘 ${l.pax.toLocaleString()}명 ${signed(l.income - l.cost)}` +
       (l.last ? ` · 어제 ${l.last.pax.toLocaleString()}명 ${signed(l.last.net)}` : '') + (window.lineDiag ? lineDiag(l) : '');
   } else if (sel.type === 'ops') { const l = sel.line, bs = sim.buses.filter(b => b.line === l), rest = bs.filter(b => b.rest).length, age = bs.length ? Math.max(...bs.map(b => sim.age(b))) : 0;
-    h = `<b style="color:${l.color}">● ${l.no}번 운영 설정</b> · ${l.plan === 'peak' ? '출퇴근 집중 배차' : '종일 운행'}${l.ev ? ' · ⚡전기' : ''}` +
+    h = `<b style="color:${l.color}">● ${l.no}번 운영 설정</b> · ${l.plan === 'peak' ? '출퇴근 집중 배차' : '종일 운행'}${l.ev ? ' · ⚡전기' : ''}${sim.ddCount(l) ? ` · 🚌2층 ${sim.ddCount(l)}/${l.buses}대` : ''}` +
       `<br><small>출퇴근 집중: 06~10시·17~21시 외에는 버스 절반이 쉬고, 쉬는 버스는 비용의 ${Math.round(sim.restF() * 100)}%만 듭니다${rest ? ` (지금 ${rest}대 휴식)` : ''}.` +
       `<br>가장 오래된 차량 ${age}일 · 고장 확률 ${bs.length ? Math.round(Math.max(...bs.map(b => sim.breakOf(b))) * 100) : 0}%/일 (${C.AGE.FREE}일 넘으면 늘어남)` + (sim.T(l).track ? '' : ` · 전기 전환 시 연료비 −${Math.round((1 - C.EV.FUEL) * 100)}%`) + '</small>';
   } else if (sel.type === 'lots') { const s = sel.stop, L = sim.lotsOf(s), own = L.filter(d => d.own), heat = sim.lotHeat({ stop: s });
@@ -1612,6 +1615,9 @@ function select(x) {
     twice('노선<br>삭제', () => { sim.removeLine(l); select(null); toast('노선을 삭제했습니다'); });
   } else if (sel.type === 'ops') { const l = sel.line, old = sim.buses.filter(b => b.line === l && sim.age(b) > 0).length, re = () => select({ type: 'ops', line: l });
     btn(l.plan === 'peak' ? '출퇴근 집중<br><small>→ 종일 운행</small>' : '종일 운행<br><small>→ 출퇴근 집중</small>', l.plan === 'peak' ? 'go' : '', () => { sim.setPlan(l, l.plan === 'peak' ? 'all' : 'peak'); toast(l.plan === 'peak' ? '출퇴근 집중: 낮과 밤에는 버스 절반이 쉽니다' : '종일 운행으로 바꿨습니다'); re(); });
+    if (C.DD.TYPES.includes(l.type)) { const T = sim.T(l), c1 = T.cost + (l.ev ? C.EV.COST : 0) + C.DD.COST;
+      btn(`2층 +1<br><small>₩${won(c1)}</small>`, '', () => { const e = sim.addBus(l, true); toast(e || `2층버스 투입 (정원 ${Math.round(T.cap * C.DD.CAP)}명 · 이 노선 2층 ${sim.ddCount(l)}/${l.buses}대)`); re(); });
+      if (sim.ddCount(l) < l.buses) btn(`2층 개조<br><small>1대 ₩${won(C.DD.COST)}</small>`, '', () => { const e = sim.setDD(l); toast(e || `1대를 2층버스로 개조했습니다 (2층 ${sim.ddCount(l)}/${l.buses}대)`); re(); }); }
     if (!sim.T(l).track) { if (l.ev) btn('⚡ 전기버스', 'go', () => toast('이미 전기버스 노선입니다')); else twiceN(`전기 전환<br><small>₩${won(C.EV.COST * Math.max(1, l.buses))}</small>`, () => { const e = sim.setEV(l); toast(e || '전기버스로 바꿨습니다. 연료비가 줄어듭니다'); re(); }); }
     if (old) btn(`정비(오버홀)<br><small>₩${won(C.AGE.OVERHAUL * old)}</small>`, '', () => { const e = sim.overhaul(l); toast(e || '차량을 새것처럼 정비했습니다'); re(); });
     if (l.buses && sim.lines.some(o => o !== l && o.type === l.type)) btn('버스<br>옮기기', '', () => select({ type: 'move', line: l }));
@@ -1959,5 +1965,6 @@ function frame(t) {
 }
 </script>
 <script src="extra.js"></script>
+<script src="mini.js"></script>
 </body>
 </html>

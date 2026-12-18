@@ -169,7 +169,7 @@ function drawExtra(px, vis) {
     if (s) { const r = (15 + 3 * Math.sin(performance.now() / 160)) * px; ctx.lineWidth = 5 * px; ctx.strokeStyle = '#15151c'; ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 7); ctx.stroke(); ctx.lineWidth = 3 * px; ctx.strokeStyle = '#f4d840'; ctx.stroke(); } }
   const l = sel && (sel.type === 'line' || sel.type === 'ops' || sel.type === 'retype' || sel.type === 'move') && sel.line;
   if (l && sim.lines.includes(l)) {
-    const cap = sim.T(l).cap; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${11 * px}px sans-serif`;
+    const cap = sim.capOf(l); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${11 * px}px sans-serif`;
     for (const id of new Set(l.stops)) { const s = sim.stopOf(id); if (!s || !vis(s.x, s.y, 80)) continue;
       const col = s.lostDay > 0 || s.waiting > cap ? '#ff4d3d' : s.waiting > cap / 2 ? '#f4d840' : (s.use || 0) + (s.useY || 0) === 0 && sim.t % 240 > 60 ? '#9a9aa6' : '#53c556';
       ctx.lineWidth = 4 * px; ctx.strokeStyle = '#15151c'; ctx.beginPath(); ctx.arc(s.x, s.y, 17 * px, 0, 7); ctx.stroke();
@@ -181,7 +181,7 @@ function drawExtra(px, vis) {
   }
 }
 function lineDiag(l) {
-  const st = [...new Set(l.stops)].map(id => sim.stopOf(id)).filter(Boolean), cap = sim.T(l).cap, veh = l.type === 'tram' ? '전차' : '버스';
+  const st = [...new Set(l.stops)].map(id => sim.stopOf(id)).filter(Boolean), cap = sim.capOf(l), veh = l.type === 'tram' ? '전차' : '버스';
   const wait = st.reduce((a, s) => a + s.waiting, 0), lost = st.reduce((a, s) => a + s.lostDay, 0), lostY = st.reduce((a, s) => a + (s.lostPrev || 0), 0);
   let v;
   if (!l.buses) v = ['#ff6b5e', `${veh}가 없습니다 → <b>${veh} +1</b>`];
