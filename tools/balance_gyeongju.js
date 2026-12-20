@@ -3,7 +3,7 @@ const fs = require('fs'), { Sim, C } = require('../game/sim.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/gyeongju/data/' + f));
 C.GATES = [];
 const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
-const withB = s => { if (BLD) s.setBuildings(BLD); if (process.env.DIFF) s.setDiff(process.env.DIFF, true); return s; };   // DIFF=easy|hard
+const withB = s => { if (BLD) s.setBuildings(BLD); if (process.env.DIFF) s.setDiff(process.env.DIFF, true); s.miniOff = !process.env.MINI;   /* MINI=1 turns the mini events on */ return s; };   // DIFF=easy|hard
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { terminal: [129.2028, 35.8393], jungang: [129.2087, 35.8430], sangga: [129.2110, 35.8425], seongdong: [129.2176, 35.8447], hwangri: [129.2096, 35.8377], daereung: [129.2125, 35.8383],
   cheomseong: [129.2190, 35.8347], wolji: [129.2266, 35.8347], museum: [129.2283, 35.8293], cityhall: [129.2247, 35.8562], dongguk: [129.1945, 35.8625], hwangseong: [129.2120, 35.8650],

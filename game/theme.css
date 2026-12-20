@@ -19,7 +19,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: 
 #mini, #miniBig canvas { border: 2.5px solid var(--cream); box-shadow: 0 0 0 2.5px var(--ink); border-radius: 8px 10px 9px 11px; } #mini, #miniT { top: calc(126px + env(safe-area-inset-top)); }
 .sideB, #miniT.off { background: var(--stone); border: 2px solid var(--stone-l); box-shadow: 0 0 0 2px var(--ink), 0 4px 0 1px rgba(0,0,0,.35); border-radius: 9px 7px 10px 8px; }
 .sideB.on { background: var(--gold); border-color: #ffe58a; }
-#sndB { top: calc(126px + env(safe-area-inset-top)); } #demB { top: calc(168px + env(safe-area-inset-top)); } #demL { top: calc(172px + env(safe-area-inset-top)); background: var(--coal); border: 2px solid var(--cream); box-shadow: 0 0 0 2px var(--ink); }
+#setB { top: calc(126px + env(safe-area-inset-top)); } #sndB { top: calc(126px + env(safe-area-inset-top)); } #demB { top: calc(168px + env(safe-area-inset-top)); } #demL { top: calc(172px + env(safe-area-inset-top)); background: var(--coal); border: 2px solid var(--cream); box-shadow: 0 0 0 2px var(--ink); }
 #tut { background: var(--coal); border: 2.5px solid var(--gold); box-shadow: 0 0 0 2.5px var(--ink), 0 5px 0 1px rgba(0,0,0,.35); border-radius: 10px 13px 11px 14px; top: calc(72px + env(safe-area-inset-top)); }
 #tut b { font-family: Jua, sans-serif; font-weight: 400; } #tut button { background: var(--stone); box-shadow: 0 0 0 2px var(--ink); }
 
@@ -38,7 +38,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: 
 
 /* selection panel */
 #panel { bottom: calc(138px + env(safe-area-inset-bottom)); left: 10px; right: 10px; background: var(--brown); border: 2.5px solid var(--stone-l); border-radius: 9px 12px 10px 13px; box-shadow: 0 0 0 2.5px var(--ink), 0 6px 0 1px rgba(0,0,0,.35); padding: 9px 11px 11px; }
-#pBtns { gap: 7px; margin-top: 9px; }
+#pBtns { gap: 9px 7px; margin-top: 9px; }
 #pBtns button { background: var(--stone); border: 2px solid var(--stone-l); border-radius: 8px 10px 7px 9px; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 1px var(--stone-d), 0 4px 0 3px var(--ink); margin-bottom: 4px; font-weight: 400; font-size: 12.5px; word-break: keep-all; text-shadow: var(--stroke); height: 46px; }
 #pBtns button.go { background: var(--gold); border-color: #ffe58a; color: var(--ink); text-shadow: none; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 1px var(--gold-d), 0 4px 0 3px var(--ink); }
 #pBtns button.del { background: #d4513f; border-color: #ee8a78; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 1px #9c3527, 0 4px 0 3px var(--ink); }
@@ -76,4 +76,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: 
 #slotRow button.keep { border-color: var(--gold); }
 #startB, #resumeB { border: 2.5px solid #ffe58a; border-radius: 10px 13px 11px 14px; box-shadow: 0 0 0 2.5px var(--ink), 0 5px 0 1px var(--gold-d), 0 5px 0 4px var(--ink); font-size: 22px; font-weight: 400; color: var(--ink); margin-bottom: 6px; }
 #resumeB { border-color: #b6e58f; box-shadow: 0 0 0 2.5px var(--ink), 0 5px 0 1px #4f8f2e, 0 5px 0 4px var(--ink); font-size: 18px; }
-#top #pax { font-size: 12.5px; letter-spacing: -0.3px; }
+#top #pax { font-size: 14px; }
+#setS > div, #undoB { border: 3px solid var(--cream); box-shadow: 0 0 0 3px var(--ink), 0 8px 0 2px rgba(0,0,0,.4); }
+#setS > div { border-radius: 12px 16px 13px 17px; } #setS h1 { font-weight: 400; color: var(--gold); text-shadow: var(--stroke); }
+#setS button { border: 2px solid var(--stone-l); background: var(--stone); color: #fff; text-shadow: var(--stroke); box-shadow: 0 0 0 2px var(--ink), 0 4px 0 1px var(--stone-d), 0 4px 0 3px var(--ink); font-weight: 400; }
+#setS button.on, #setS button.go { background: var(--gold); border-color: #ffe58a; color: var(--ink); text-shadow: none; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 1px var(--gold-d), 0 4px 0 3px var(--ink); }
+#undoB { background: var(--gold); color: var(--ink); border-width: 2.5px; box-shadow: 0 0 0 2.5px var(--ink), 0 4px 0 2px var(--ink); font-weight: 400; }
+#moreB { background: var(--coal); border: 2px solid var(--cream); box-shadow: 0 0 0 2px var(--ink); font-weight: 400; }

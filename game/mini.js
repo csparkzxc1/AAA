@@ -36,7 +36,7 @@ function bubble(x, y, px, icon, fill, left) {
   ctx.beginPath(); ctx.moveTo(x, cy + r + 7 * px); ctx.lineTo(x - 6 * px, cy + r - 3 * px); ctx.lineTo(x + 6 * px, cy + r - 3 * px); ctx.closePath(); ctx.fillStyle = '#15151c'; ctx.fill();
   ctx.beginPath(); ctx.arc(x, cy, r, 0, 7); ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 2.5 * px; ctx.strokeStyle = '#15151c'; ctx.stroke();
   if (left != null) { ctx.beginPath(); ctx.arc(x, cy, r + 3.5 * px, -Math.PI / 2, -Math.PI / 2 + Math.max(0, Math.min(1, left)) * 2 * Math.PI); ctx.strokeStyle = left < 0.3 ? '#ff6b5e' : '#f4d840'; ctx.lineWidth = 3 * px; ctx.stroke(); }
-  ctx.font = `${15 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#15151c'; ctx.fillText(icon, x, cy + 1 * px);
+  ctx.font = `${15 * px}px Jua, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#15151c'; ctx.fillText(icon, x, cy + 1 * px);
   ctx.textBaseline = 'alphabetic';
 }
 function drawMinis(px, vis) {
@@ -58,9 +58,9 @@ function drawMinis(px, vis) {
   }
   // unstamped landmarks carry a small grey stamp; stamped ones a gold one
   if (miniOn() && cam.z > 0.3) sim.landmarks().forEach((d, i) => { if (!vis(d.x, d.y, 60)) return; const ok = sim.stamps.includes(i);
-    ctx.font = `${13 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.globalAlpha = ok ? 1 : 0.55; ctx.fillText(ok ? '🏅' : '📍', d.x + 14 * px, d.y - 8 * px); ctx.globalAlpha = 1; });
+    ctx.font = `${13 * px}px Jua, sans-serif`; ctx.textAlign = 'center'; ctx.globalAlpha = ok ? 1 : 0.55; ctx.fillText(ok ? '🏅' : '📍', d.x + 14 * px, d.y - 8 * px); ctx.globalAlpha = 1; });
   for (let i = FX.length - 1; i >= 0; i--) { const f = FX[i], u = (now - f.t) / 1100; if (u >= 1) { FX.splice(i, 1); continue; }
-    ctx.globalAlpha = 1 - u * u; ctx.font = `bold ${15 * px}px sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3.5 * px; ctx.strokeStyle = '#15151c';
+    ctx.globalAlpha = 1 - u * u; ctx.font = `bold ${15 * px}px Jua, sans-serif`; ctx.textAlign = 'center'; ctx.lineWidth = 3.5 * px; ctx.strokeStyle = '#15151c';
     const y = f.y - u * 34 * px; ctx.strokeText(f.text, f.x, y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, y); ctx.globalAlpha = 1; }
 }
 { const d0 = window.drawExtra; window.drawExtra = function (px, vis) { if (d0) d0(px, vis); drawMinis(px, vis); }; }

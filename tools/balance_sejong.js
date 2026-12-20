@@ -3,7 +3,7 @@ const fs = require('fs'), { Sim, C } = require('../game/sim.js');
 const J = f => JSON.parse(fs.readFileSync(__dirname + '/../game/cities/sejong/data/' + f));
 C.GATES = [];
 const DATA = [J('roads.json'), J('demand.json'), J('projection.json')], BLD = process.env.NOBLD ? null : J('buildings.json');
-const withB = s => { if (BLD) s.setBuildings(BLD); if (process.env.DIFF) s.setDiff(process.env.DIFF, true); return s; };   // DIFF=easy|hard
+const withB = s => { if (BLD) s.setBuildings(BLD); if (process.env.DIFF) s.setDiff(process.env.DIFF, true); s.miniOff = !process.env.MINI;   /* MINI=1 turns the mini events on */ return s; };   // DIFF=easy|hard
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const P = { gov: [127.2620, 36.5045], govS: [127.2690, 36.5005], city: [127.2890, 36.4800], lab: [127.3080, 36.4800], term: [127.2817, 36.4672], naseong: [127.2580, 36.4870],
   dodam: [127.2600, 36.5150], jongchon: [127.2470, 36.5020], hosp: [127.2600, 36.5205], lake: [127.2720, 36.4985], first: [127.2550, 36.4760], saerom: [127.2500, 36.4850],

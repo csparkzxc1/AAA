@@ -231,9 +231,9 @@ function drawTownTop(vis, px) {
   const now = performance.now() / 1000;
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   for (const s of sim.stops) { if (!s.waiting || !vis(s.x, s.y, 60)) continue; let old = sim.t; for (const q of s.wait.values()) if (q.length && q[0].t < old) old = q[0].t;
-    if ((sim.t - old) / sim.C.PATIENCE > 0.7 && Math.floor(now * 1.2 + s.id) % 2) { ctx.font = `${13 * px}px sans-serif`; ctx.fillText('💢', s.x - 16 * px, s.y - (30 + Math.sin(now * 8) * 2) * px); } }
+    if ((sim.t - old) / sim.C.PATIENCE > 0.7 && Math.floor(now * 1.2 + s.id) % 2) { ctx.font = `${13 * px}px Jua, sans-serif`; ctx.fillText('💢', s.x - 16 * px, s.y - (30 + Math.sin(now * 8) * 2) * px); } }
   for (let i = TOWN.emotes.length - 1; i >= 0; i--) { const e = TOWN.emotes[i], u = (now - e.t) / 1.4; if (u > 1) { TOWN.emotes.splice(i, 1); continue; } if (!vis(e.x, e.y, 60)) continue;
-    ctx.globalAlpha = 1 - u * u; ctx.font = `bold ${15 * px}px sans-serif`; ctx.strokeStyle = '#15151c'; ctx.lineWidth = 3 * px; const x = e.x + Math.sin(u * 6) * 4 * px, y = e.y - u * 26 * px; ctx.strokeText(e.ch, x, y); ctx.fillStyle = '#7dffb0'; ctx.fillText(e.ch, x, y); ctx.globalAlpha = 1; }
+    ctx.globalAlpha = 1 - u * u; ctx.font = `bold ${15 * px}px Jua, sans-serif`; ctx.strokeStyle = '#15151c'; ctx.lineWidth = 3 * px; const x = e.x + Math.sin(u * 6) * 4 * px, y = e.y - u * 26 * px; ctx.strokeText(e.ch, x, y); ctx.fillStyle = '#7dffb0'; ctx.fillText(e.ch, x, y); ctx.globalAlpha = 1; }
   for (let i = TOWN.confetti.length - 1; i >= 0; i--) { const c = TOWN.confetti[i], t = now - c.t; if (t > 3.2) { TOWN.confetti.splice(i, 1); continue; }
     const x = c.x + c.vx * t * (1 - t * 0.12) + Math.sin(t * 6 + i) * 4, y = c.y + c.vy * t + 60 * t * t; ctx.globalAlpha = Math.min(1, (3.2 - t) * 1.5); ctx.fillStyle = c.c; ctx.fillRect(Math.round(x), Math.round(y), Math.floor(t * 9 + i) % 2 ? 4 : 2, 3); }
   ctx.globalAlpha = 1;

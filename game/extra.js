@@ -169,7 +169,7 @@ function drawExtra(px, vis) {
     if (s) { const r = (15 + 3 * Math.sin(performance.now() / 160)) * px; ctx.lineWidth = 5 * px; ctx.strokeStyle = '#15151c'; ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, 7); ctx.stroke(); ctx.lineWidth = 3 * px; ctx.strokeStyle = '#f4d840'; ctx.stroke(); } }
   const l = sel && (sel.type === 'line' || sel.type === 'ops' || sel.type === 'retype' || sel.type === 'move') && sel.line;
   if (l && sim.lines.includes(l)) {
-    const cap = sim.capOf(l); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${11 * px}px sans-serif`;
+    const cap = sim.capOf(l); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${11 * px}px Jua, sans-serif`;
     for (const id of new Set(l.stops)) { const s = sim.stopOf(id); if (!s || !vis(s.x, s.y, 80)) continue;
       const col = s.lostDay > 0 || s.waiting > cap ? '#ff4d3d' : s.waiting > cap / 2 ? '#f4d840' : (s.use || 0) + (s.useY || 0) === 0 && sim.t % 240 > 60 ? '#9a9aa6' : '#53c556';
       ctx.lineWidth = 4 * px; ctx.strokeStyle = '#15151c'; ctx.beginPath(); ctx.arc(s.x, s.y, 17 * px, 0, 7); ctx.stroke();
@@ -284,7 +284,7 @@ function extraTick(dt, run) {
 
 // ---------------------------------------------------------------- save slots, export / import (start screen)
 const SLOT = n => 'slot_' + CITY + '_' + n;
-const XKEYS = k => /^(save_|slot_)/.test(k) || ['stars', 'records', 'cleared', 'bossName', 'diff', 'city', 'tips', 'tutDone', 'snd', 'season'].includes(k);
+const XKEYS = k => /^(save_|slot_)/.test(k) || ['stars', 'records', 'cleared', 'bossName', 'diff', 'city', 'tips', 'tutDone', 'snd', 'season', 'mini', 'dayWin'].includes(k);
 function bootExtra() {
   if ($('slotRow')) return slotUI();
   const f = $('nameForm'), mk = (tag, id) => { const e = document.createElement(tag); e.id = id; f.appendChild(e); return e; };

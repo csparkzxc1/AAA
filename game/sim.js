@@ -34,7 +34,7 @@
     // difficulty, chosen when a game starts: factors on start money, the rider goal, running costs, patience, time between incidents and fines; rescue = emergency loans before bankruptcy
     DIFF: { easy:   { name: '쉬움',   money: 1.25, goal: 0.9,  cost: 0.85, pat: 1.2, rescue: 2, inc: 1.8,  fine: 0 },
             normal: { name: '보통',   money: 1,    goal: 1,    cost: 1,    pat: 1,   rescue: 1, inc: 1,    fine: 1 },
-            hard:   { name: '어려움', money: 0.85, goal: 1.15, cost: 1.08, pat: 0.9, rescue: 0, inc: 0.65, fine: 2 } },
+            hard:   { name: '어려움', money: 0.92, goal: 1.1,  cost: 1.04, pat: 0.95, rescue: 0, inc: 0.65, fine: 2 } },
     REFUND: 0.5,           // share of the price returned when a stop or bus is removed
     GOAL: 3000,            // passengers in one day
     MINOR_ROAD_PENALTY: 1.6, // routing prefers main roads
@@ -54,7 +54,7 @@
     REQ: true, REQ_MAX: 2, REQ_EVERY: 0.45, REQ_DAYS: 2, REQ_BASE: 300000, REQ_KM: 150000, REQ_CAP: 900000,
     // mini events on the map: a lost item at a stop (tap: small reward + goodwill at the review), a packed bus (tap: extra room for a while),
     // a school trip between two landmarks (link them in time), and a stamp for each of the city's top landmarks served by a running line
-    MINI: { ON: true, EVERY: 0.36, LOST: 30000, LOST_TTL: 0.2, FULL_TTL: 0.12, BOOST: 1.5, BOOST_T: 0.25, TRIP_N: 40, TRIP_TTL: 0.75, TRIP_REWARD: 100000,
+    MINI: { ON: true, EVERY: 0.36, LOST: 30000, LOST_TTL: 0.2, FULL_TTL: 0.12, BOOST: 1.5, BOOST_T: 0.25, TRIP_N: 40, TRIP_TTL: 1.5, TRIP_REWARD: 100000,
       STAMPS: 5, STAMP: 20000, STAMP_ALL: 200000, GOODWILL: 0.005, GOODWILL_MAX: 0.03 },
     MILES: [[0.25, 200000], [0.5, 300000], [0.75, 500000]],      // share of the goal reached in one day -> one-off bonus
     XFER2: 0.25,           // ... and one that needs two transfers this share
@@ -286,6 +286,13 @@
       this.money -= C.DD.COST; this.dayCost += C.DD.COST; this.led.bus += C.DD.COST; b.dd = true; b.boost = 0; b.cap = this.busCap(b);
       return null;
     }
+    /** back to a single deck: half of the conversion price is returned */
+    setSD(line) {
+      if (this.state !== 'play') return '게임이 끝났습니다';
+      const b = this.buses.find(o => o.line === line && o.dd); if (!b) return '이 노선에 2층버스가 없습니다';
+      b.dd = false; b.boost = 0; b.cap = this.busCap(b); this.refund(C.DD.COST * C.REFUND);
+      return null;
+    }
     overhaul(line) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       const bs = this.buses.filter(b => b.line === line && this.age(b) > 0), cost = C.AGE.OVERHAUL * bs.length;
@@ -498,7 +505,7 @@
     lotsOf(stop) { return this.blds.filter(d => d.stop === stop && (d.vis || d.own)).sort((a, b) => b.w0 - a.w0); }
     get lots() { return this.blds.filter(d => d.own); }
     rentAll() { let r = 0; for (const d of this.blds) if (d.own) r += this.lotRent(d); return r; }
-    get worth() { let v = this.money; for (const d of this.blds) if (d.own) v += this.lotValue(d); for (const b of this.buses) v += this.T(b.line).cost * C.REFUND; return v - (this.loan || 0); }
+    get worth() { let v = this.money; for (const d of this.blds) if (d.own) v += this.lotValue(d); for (const b of this.buses) v += (this.T(b.line).cost + (b.dd ? C.DD.COST : 0)) * C.REFUND; return v - (this.loan || 0); }
     buyLot(d) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       if (d.own) return '이미 보유한 부동산입니다';
@@ -526,7 +533,19 @@
       this.money -= C.STOP_COST; this.dayCost += C.STOP_COST; this.led.stop += C.STOP_COST;
       const st = { id: this.nextStop++, e: s.e, m: s.m, x: s.x, y: s.y, fx: s.fx, fy: s.fy, wait: new Map(), waiting: 0, lostDay: 0, lines: [], G: 0, R: 0, O: 0, H: 0, names: [] };
       this.stops.push(st); this.byId.set(st.id, st);
-      this.assignDemand();
+      this.assignDemand(); this.undoable = { kind: 'stop', st, cost: C.STOP_COST, led: 'stop' };
+      return null;
+    }
+    /** take back the last stop, line or bus just bought, for its full price. The page limits how long this stays on offer. */
+    undo() {
+      const u = this.undoable; this.undoable = null;
+      if (!u || this.state !== 'play') return '되돌릴 것이 없습니다';
+      if (u.kind === 'stop') { if (!this.stops.includes(u.st)) return '되돌릴 것이 없습니다'; if (u.st.lines.length) return '이미 노선에 넣은 정류장입니다';
+        this.stops.splice(this.stops.indexOf(u.st), 1); this.byId.delete(u.st.id); this.assignDemand(); }
+      else if (u.kind === 'bus') { const i = this.buses.indexOf(u.b); if (i < 0) return '되돌릴 것이 없습니다'; this.buses.splice(i, 1); u.b.line.buses--; }
+      else if (u.kind === 'line') { if (!this.lines.includes(u.line)) return '되돌릴 것이 없습니다'; if (u.line.buses) return '이미 버스를 넣은 노선입니다';
+        for (const id of u.line.stops) { const s = this.stopOf(id); s.lines = s.lines.filter(l => l !== u.line); } this.lines.splice(this.lines.indexOf(u.line), 1); this.rebuildPairs(); }
+      this.money += u.cost; this.dayCost -= u.cost; this.led[u.led] -= u.cost;
       return null;
     }
 
@@ -604,7 +623,7 @@
       this.lines.push(line); line.no = id + 1;
       this.notice(`${line.no}번 ${T.name}${loop ? ' 순환' : ''} 노선 운행 인가 (정류장 ${ids.length}개, ${(path.len / 1000).toFixed(1)}km${rails ? ', 궤도 건설비 ₩' + rails / 1e4 + '만' : ''})`);
       for (const id of ids) this.stopOf(id).lines.push(line);
-      this.rebuildPairs();
+      this.rebuildPairs(); this.undoable = { kind: 'line', line, cost: rails, led: 'stop' };
       return null;
     }
 
@@ -664,12 +683,12 @@
       return out;
     }
     /** move one bus (the newest) from a line to another line of the same kind: no sale, no purchase */
-    moveBus(from, to) {
+    moveBus(from, to, dd) {
       if (this.state !== 'play') return '게임이 끝났습니다';
       if (from === to || from.type !== to.type) return '같은 종류의 노선으로만 옮길 수 있습니다';
       if (!!from.ev !== !!to.ev) return '전기버스 노선과 일반 노선 사이에는 옮길 수 없습니다';
-      let i = this.buses.length - 1; while (i >= 0 && this.buses[i].line !== from) i--;
-      if (i < 0) return '이 노선에 버스가 없습니다';
+      const i = this.pickBus(from, dd);
+      if (i < 0) return dd === undefined ? '이 노선에 버스가 없습니다' : dd ? '이 노선에 2층버스가 없습니다' : '이 노선에 1층버스가 없습니다';
       const b = this.buses[i], n = to.stops.length, atEnd = !to.loop && to.buses % 2 === 1, at = to.loop ? Math.floor(vdc(to.both ? to.buses >> 1 : to.buses) * n) : atEnd ? n - 1 : 0;
       b.line = to; b.idx = at; b.dir = (atEnd || (to.both && to.buses % 2 === 1)) ? -1 : 1; b.d = to.path.stopD[at]; b.dwell = C.DWELL; b.pax.clear(); b.xfer = []; b.load = 0; b.out = null; b.rest = false; b.k = to.buses;
       from.buses--; to.buses++;
@@ -712,13 +731,18 @@
     }
 
     /** sell one bus of the line */
-    removeBus(line) {
+    /** index of the newest bus of a line; dd true/false asks for a double- or single-decker, undefined takes a single-decker first */
+    pickBus(line, dd) {
+      let any = -1, want = -1;
+      for (let i = this.buses.length - 1; i >= 0; i--) { const b = this.buses[i]; if (b.line !== line) continue; if (any < 0) any = i; if (want < 0 && !!b.dd === !!dd) want = i; }
+      return dd === undefined ? (want >= 0 ? want : any) : want;
+    }
+    removeBus(line, dd) {
       if (this.state !== 'play') return '게임이 끝났습니다';
-      let i = this.buses.length - 1;
-      while (i >= 0 && this.buses[i].line !== line) i--;
-      if (i < 0) return '이 노선에 버스가 없습니다';
-      this.buses.splice(i, 1); line.buses--;
-      this.refund(this.T(line).cost * C.REFUND);
+      const i = this.pickBus(line, dd);
+      if (i < 0) return dd === undefined ? '이 노선에 버스가 없습니다' : dd ? '이 노선에 2층버스가 없습니다' : '이 노선에 1층버스가 없습니다';
+      const was = this.buses[i].dd; this.buses.splice(i, 1); line.buses--;
+      this.refund((this.T(line).cost + (was ? C.DD.COST : 0)) * C.REFUND);
       return null;
     }
 
@@ -732,7 +756,7 @@
       const n = line.stops.length, atEnd = !line.loop && line.buses % 2 === 1, at = line.loop ? Math.floor(vdc(line.both ? line.buses >> 1 : line.buses) * n) : atEnd ? n - 1 : 0;
       this.buses.push({ line, idx: at, dir: (atEnd || (line.both && line.buses % 2 === 1)) ? -1 : 1, d: line.path.stopD[at], dwell: C.DWELL, pax: new Map(), xfer: [], dd, cap: Math.round(this.T(line).cap * (dd ? C.DD.CAP : 1)), load: 0, x: 0, y: 0, tun: 0, face: 1, k: line.buses, born: this.day, no: ++this.hires,
         driver: { name: C.SURNAMES[(this.hires * 7 + 3) % C.SURNAMES.length] + C.GIVEN[(this.hires * 11 + 5) % C.GIVEN.length], hired: this.day, pax: 0, today: 0 } });
-      line.buses++; this.maxBuses = Math.max(this.maxBuses, this.buses.length);
+      line.buses++; this.maxBuses = Math.max(this.maxBuses, this.buses.length); this.undoable = { kind: 'bus', b: this.buses[this.buses.length - 1], cost, led: 'bus' };
       return null;
     }
 
@@ -818,6 +842,7 @@
           const from = H[Math.floor(h(10 + k) * H.length)], to = H[Math.floor(h(50 + k) * H.length)];
           const dist = Math.hypot((from.fx - to.fx) * this.mx, (from.fy - to.fy) * this.my);
           if (from === to || from.name === to.name || dist < 500 || dist > 3500 || this.linked(from, to)) continue;
+          if (k < 20 && !from.stop && !to.stop) continue;                       // prefer a trip that starts or ends where the player already has a stop
           return mk({ kind: 'trip', from, to, until: this.t + C.DAY_SEC * M.TRIP_TTL, reward: M.TRIP_REWARD, n: M.TRIP_N });
         }
       }
