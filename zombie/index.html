@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>좀비 서바이벌 · 경주 (시제품)</title>
+<style>
+@font-face { font-family: Jua; src: url(../game/fonts/Jua.woff2) format('woff2'); font-display: swap; }
+:root { --ink: #1c1a22; --cream: #f1e6c8; --coal: #26262e; --gold: #f5c83a; --red: #e2574c; --green: #7bd36a; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0d12; color: #fff; font-family: -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button { font-family: Jua, sans-serif; cursor: pointer; }
+#top { position: fixed; left: 0; right: 0; top: 0; padding: calc(8px + env(safe-area-inset-top)) 8px 0; display: flex; gap: 6px; z-index: 3; pointer-events: none; }
+#top .cell { flex: 1; min-width: 0; background: var(--coal); border: 2.5px solid var(--cream); border-radius: 10px; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 2px rgba(0,0,0,.45); padding: 4px 4px 5px; text-align: center; font-family: Jua, sans-serif; }
+#top small { display: block; font-size: 10.5px; opacity: .8; white-space: nowrap; }
+#top span { font-size: 16px; white-space: nowrap; }
+#top .cell.wide { flex: 1.5; }
+#hpBar, #clkBar { height: 5px; margin: 3px 3px 0; border-radius: 3px; background: #111; overflow: hidden; }
+#hpBar i, #clkBar i { display: block; height: 100%; width: 100%; background: var(--green); }
+#top button { pointer-events: auto; flex: 0 0 46px; border: 2.5px solid var(--cream); border-radius: 10px; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 2px rgba(0,0,0,.45); background: var(--gold); color: var(--ink); font-size: 16px; }
+#hint { position: fixed; left: 0; right: 0; top: calc(74px + env(safe-area-inset-top)); text-align: center; font-size: 13px; padding: 0 12px; text-shadow: 0 1px 3px #000, 0 0 6px #000; z-index: 2; pointer-events: none; line-height: 1.45; }
+#hint b { color: var(--gold); }
+#toast { position: fixed; left: 50%; top: calc(126px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(340px, 90vw); background: var(--coal); border: 2.5px solid var(--cream); border-radius: 12px; box-shadow: 0 0 0 2px var(--ink), 0 6px 0 2px rgba(0,0,0,.4); padding: 9px 12px; text-align: center; font-size: 13.5px; line-height: 1.5; z-index: 6; display: none; pointer-events: none; }
+#toast b { font-family: Jua, sans-serif; font-weight: 400; font-size: 15px; color: var(--gold); }
+#panel { position: fixed; left: 8px; right: 8px; bottom: calc(96px + env(safe-area-inset-bottom)); background: var(--coal); border: 2.5px solid var(--cream); border-radius: 12px; box-shadow: 0 0 0 2px var(--ink), 0 6px 0 2px rgba(0,0,0,.4); padding: 10px 12px; font-size: 13.5px; line-height: 1.5; z-index: 4; display: none; }
+#panel b { font-family: Jua, sans-serif; font-weight: 400; font-size: 16px; color: var(--gold); }
+#panel .row { display: flex; gap: 8px; margin-top: 8px; }
+#panel button { flex: 1; height: 44px; border: 2.5px solid var(--ink); border-radius: 10px; background: #8d8a80; color: #fff; font-size: 15px; box-shadow: 0 4px 0 var(--ink); }
+#panel button.go { background: var(--gold); color: var(--ink); }
+#bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 6px calc(8px + env(safe-area-inset-bottom)); display: flex; gap: 5px; background: #cdb98a; border-top: 3px solid var(--ink); z-index: 3; }
+#bottom button { flex: 1; min-width: 0; height: 68px; border: 2.5px solid var(--ink); border-radius: 11px; background: #8d8a80; color: #fff; font-size: 14.5px; line-height: 1.2; box-shadow: 0 5px 0 var(--ink); padding: 0; text-shadow: 0 1px 0 #0008; }
+#bottom button small { display: block; font-size: 10.5px; opacity: .9; }
+#bottom button i { display: block; font-style: normal; font-size: 19px; line-height: 1.1; }
+#bottom button.on { background: var(--gold); color: var(--ink); transform: translateY(-5px); text-shadow: none; }
+#bottom button.night { background: #4a3f6b; }
+#over { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgba(8,9,14,.82); padding: 18px; }
+#over > div { width: min(360px, 100%); max-height: 92vh; overflow-y: auto; background: var(--coal); border: 3px solid var(--cream); border-radius: 14px; box-shadow: 0 0 0 3px var(--ink), 0 8px 0 3px rgba(0,0,0,.4); padding: 18px 16px; text-align: center; }
+#over h1 { font-family: Jua, sans-serif; font-weight: 400; font-size: 30px; margin: 0 0 4px; color: var(--green); text-shadow: 0 3px 0 var(--ink); }
+#over h2 { font-family: Jua, sans-serif; font-weight: 400; font-size: 14px; margin: 0 0 12px; opacity: .8; }
+#over p { font-size: 13.5px; line-height: 1.6; margin: 0 0 12px; text-align: left; white-space: pre-line; }
+#over p b { color: var(--gold); }
+#over button { width: 100%; height: 52px; border: 2.5px solid var(--ink); border-radius: 12px; background: var(--gold); color: var(--ink); font-size: 20px; box-shadow: 0 5px 0 var(--ink); }
+#over a { display: block; margin-top: 12px; color: #9ec5ff; font-size: 13px; }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="top">
+  <div class="cell wide"><small>본부</small><span id="hp">200</span><div id="hpBar"><i></i></div></div>
+  <div class="cell"><small>🧱 자재</small><span id="mat">0</span></div>
+  <div class="cell"><small>🍞 식량</small><span id="food">0</span></div>
+  <div class="cell"><small>👥 생존자</small><span id="surv">0</span></div>
+  <div class="cell wide"><small id="dayL">1일차 낮</small><span id="clk">—</span><div id="clkBar"><i></i></div></div>
+  <button id="spd">1x</button>
+</div>
+<div id="hint"></div>
+<div id="toast"></div>
+<div id="panel"></div>
+<div id="bottom">
+  <button id="bBar"><i>🚧</i>방벽<small>자재 12</small></button>
+  <button id="bTur"><i>🗼</i>초소<small>자재 30</small></button>
+  <button id="bTrap"><i>🪤</i>함정<small>자재 8</small></button>
+  <button id="bScav"><i>🎒</i>수색<small>낮에만</small></button>
+  <button id="bFix"><i>🔧</i>수리<small>자재 10</small></button>
+  <button id="bNight" class="night"><i>🌙</i>밤으로<small>낮 건너뛰기</small></button>
+</div>
+<div id="over"><div>
+  <h1>좀비 서바이벌</h1><h2>경주 · 시제품</h2>
+  <p id="overP">도시에 좀비가 퍼졌습니다. <b>일곱 밤</b>을 버티면 구조대가 옵니다.
+
+1. 건물 하나를 탭해 <b>본부</b>로 삼습니다.
+2. 낮에는 <b>수색</b>으로 주변 건물에서 자재·식량·생존자를 모읍니다. 해가 지기 전에 돌아와야 합니다.
+3. 도로를 탭해 <b>방벽·초소·함정</b>을 놓습니다. 빨간 점선이 오늘 밤 좀비가 올 길입니다.
+4. 밤에는 좀비가 도로를 따라 본부로 몰려옵니다. 본부가 무너지면 끝입니다.</p>
+  <button id="go">시작</button>
+  <a href="../game/">← 버스 타이쿤으로</a>
+</div></div>
+<script src="zsim.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), BASE = '../game/cities/gyeongju/', QS = new URLSearchParams(location.search);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, sim = null, PROJ = null, mode = null, speed = 1, pick = null, started = false;
+const cam = { x: 0, y: 0, z: 0.5 }, tiles = [];
+function resize() { DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; }
+addEventListener('resize', resize); resize();
+const lookAt = (x, y) => { cam.x = x - W / cam.z / 2; cam.y = y - H / cam.z / 2; };
+const toW = (sx, sy) => ({ x: cam.x + sx / cam.z, y: cam.y + sy / cam.z });
+function clampCam() { if (!PROJ) return; const [iw, ih] = PROJ.image, minZ = Math.max(W / iw, H / ih) * 0.6; cam.z = Math.max(minZ, Math.min(3, cam.z));
+  cam.x = Math.max(-W / cam.z * 0.4, Math.min(iw - W / cam.z * 0.6, cam.x)); cam.y = Math.max(-H / cam.z * 0.4, Math.min(ih - H / cam.z * 0.6, cam.y)); }
+
+// ---------------------------------------------------------------- map tiles (the bus game's picture of the city)
+function tile(lv, tx, ty) { const key = tx + '_' + ty, m = tiles[lv]; let t = m.get(key);
+  if (!t) { t = { img: new Image(), ok: false, used: performance.now() }; t.img.onload = () => { t.ok = true; }; t.img.src = `${BASE}tiles/${lv}/${key}.png`; m.set(key, t);
+    if (lv === 0 && m.size > 20) { let old = null, ok = null; for (const [k, v] of m) if (v !== t && (!old || v.used < old.used)) { old = v; ok = k; } if (old) { old.img.onload = null; old.img.src = ''; m.delete(ok); } } }
+  t.used = performance.now(); return t; }
+function drawLevel(lv) { const L = PROJ.tiles.levels[lv], T = PROJ.tiles.tile, ws = T / L.scale, x0 = Math.max(0, Math.floor(cam.x / ws)), y0 = Math.max(0, Math.floor(cam.y / ws)), x1 = Math.min(L.nx - 1, Math.floor((cam.x + W / cam.z) / ws)), y1 = Math.min(L.ny - 1, Math.floor((cam.y + H / cam.z) / ws));
+  let all = true; for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const t = tile(lv, tx, ty); if (!t.ok) { all = false; continue; }
+    const dx = Math.floor((tx * ws - cam.x) * cam.z), dy = Math.floor((ty * ws - cam.y) * cam.z); ctx.drawImage(t.img, dx, dy, Math.ceil(t.img.width / L.scale * cam.z) + 1, Math.ceil(t.img.height / L.scale * cam.z) + 1); }
+  return all; }
+function drawMap() { const Ls = PROJ.tiles.levels; let lv = 0; for (let i = Ls.length - 1; i >= 0; i--) if (Ls[i].scale >= cam.z * DPR * 0.75) { lv = i; break; }
+  ctx.imageSmoothingEnabled = cam.z * DPR < 1; drawLevel(Ls.length - 1); if (lv < Ls.length - 1) drawLevel(lv); }
+
+// ---------------------------------------------------------------- drawing
+const S = (x, y) => [Math.round((x - cam.x) * cam.z), Math.round((y - cam.y) * cam.z)];
+const KCOL = { h: '#f0a05a', a: '#f4d26a', c: '#6fc3ff', i: '#c9a0ff', e: '#7bd36a', p: '#ff8fa8', x: '#cfcfcf' };
+function nightAlpha() { if (!sim || !sim.hq) return 0; const c = sim.clock; if (sim.phase === 'night') return 0.62 * Math.min(1, c * 8, (1 - c) * 8 + 0.25); if (sim.phase === 'day') return c > 0.85 ? (c - 0.85) / 0.15 * 0.35 : 0; return 0; }
+function person(x, y, col, k, flash) { const u = Math.max(2, Math.round(1.6 * k)); ctx.fillStyle = '#14161c'; ctx.fillRect(x - u - 1, y - 4 * u - 1, 2 * u + 2, 4 * u + 2); ctx.fillStyle = flash ? '#fff' : '#2a2f2a'; ctx.fillRect(x - u, y - 4 * u, 2 * u, 2 * u); ctx.fillStyle = flash ? '#fff' : col; ctx.fillRect(x - u, y - 2 * u, 2 * u, 2 * u); }
+function draw(now) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#0c0d12'; ctx.fillRect(0, 0, W, H); if (!PROJ) return; drawMap();
+  const na = nightAlpha(); if (na > 0) { ctx.fillStyle = `rgba(10,14,44,${na})`; ctx.fillRect(0, 0, W, H); }
+  if (!sim) return; const k = Math.max(1, cam.z * 1.7), vis = (x, y, m = 60) => { const [sx, sy] = S(x, y); return sx > -m && sy > -m && sx < W + m && sy < H + m; };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (sim.phase === 'setup') {            // candidates for a base: big named buildings
+    ctx.font = `${Math.max(11, Math.min(15, 12 * cam.z + 6))}px Jua, sans-serif`; ctx.textAlign = 'center';
+    for (const b of LABELS) { if (!vis(b.x, b.y, 80)) continue; const [x, y] = S(b.x, b.y); ctx.fillStyle = KCOL[b.k]; ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.strokeStyle = '#14161c'; ctx.lineWidth = 2; ctx.stroke();
+      if (cam.z > 0.45) { ctx.lineWidth = 3; ctx.strokeText(b.name, x, y - 9); ctx.fillStyle = '#fff'; ctx.fillText(b.name, x, y - 9); } }
+    if (pick) { const [x, y] = S(pick.x, pick.y); ctx.strokeStyle = '#f5c83a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 16 + 3 * Math.sin(now / 200), 0, 7); ctx.stroke(); }
+    return; }
+  // tonight's ways in
+  if (sim.phase === 'day' || (sim.phase === 'night' && sim.toSpawn > 0)) { ctx.setLineDash([10, 9]); ctx.lineDashOffset = -now / 45; ctx.strokeStyle = 'rgba(255,80,70,.85)'; ctx.lineWidth = Math.max(2.5, 3 * cam.z);
+    for (const n of sim.lanes) { ctx.beginPath(); let first = true; for (const { e, dir } of sim.path(n)) { const p = e.pts; for (let i = 0; i < p.length; i += 2) { const j = dir > 0 ? i : p.length - 2 - i, [x, y] = S(p[j], p[j + 1]); if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y); } } ctx.stroke(); }
+    ctx.setLineDash([]); for (const n of sim.lanes) { if (!vis(n.x, n.y)) continue; const [x, y] = S(n.x, n.y); ctx.fillStyle = '#ff5046'; ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = '11px Jua, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('☠', x, y + 4); } }
+  // buildings worth searching
+  if (mode === 'scav' && sim.phase === 'day') { for (const b of NEAR) { if (!vis(b.x, b.y, 10)) continue; const [x, y] = S(b.x, b.y), r = Math.max(3, Math.min(8, 3 + Math.sqrt(b.w))) * Math.min(1.3, Math.max(0.7, cam.z));
+      if (b.looted) { ctx.fillStyle = 'rgba(40,40,46,.7)'; ctx.fillRect(x - 2, y - 2, 4, 4); continue; }
+      ctx.fillStyle = KCOL[b.k]; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.strokeStyle = '#14161c'; ctx.lineWidth = 1.5; ctx.stroke(); } }
+  // things on the roads
+  for (const it of sim.items) { if (!vis(it.x, it.y)) continue; const [x, y] = S(it.x, it.y);
+    if (it.type === 'bar') { const w = 9 * k, h = 4 * k; ctx.fillStyle = '#14161c'; ctx.fillRect(x - w / 2 - 1, y - h - 1, w + 2, h + 2); for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? '#2b2b33' : '#f5c83a'; ctx.fillRect(Math.round(x - w / 2 + i * w / 4), y - h, Math.ceil(w / 4), h); }
+      ctx.fillStyle = '#111'; ctx.fillRect(x - w / 2, y - h - 5, w, 3); ctx.fillStyle = it.hp > 30 ? '#7bd36a' : '#e2574c'; ctx.fillRect(x - w / 2, y - h - 5, w * it.hp / sim.C.BAR_HP, 3); }
+    else if (it.type === 'trap') { const u = 2 * k; ctx.fillStyle = '#14161c'; ctx.fillRect(x - 3 * u - 1, y - u - 1, 6 * u + 2, u + 2); ctx.fillStyle = '#c8ccd4'; for (let i = -3; i < 3; i += 2) ctx.fillRect(x + i * u, y - u - (i === -1 ? u : 0), u, u + (i === -1 ? u : 0)); ctx.fillRect(x - 3 * u, y - u, 6 * u, u / 2); }
+    else { const u = 2 * k; if (mode === 'tur') { ctx.strokeStyle = 'rgba(245,200,58,.5)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x, y, sim.C.TUR_R * cam.z, sim.C.TUR_R * cam.z, 0, 0, 7); ctx.stroke(); }
+      ctx.fillStyle = '#14161c'; ctx.fillRect(x - u - 1, y - 6 * u - 1, 2 * u + 2, 6 * u + 2); ctx.fillRect(x - 2 * u - 1, y - 8 * u - 1, 4 * u + 2, 3 * u + 2); ctx.fillStyle = '#8a6a44'; ctx.fillRect(x - u, y - 6 * u, 2 * u, 6 * u); ctx.fillStyle = it.on === false ? '#777' : '#e2574c'; ctx.fillRect(x - 2 * u, y - 8 * u, 4 * u, 3 * u); ctx.fillStyle = it.on === false ? '#555' : '#ffe9a0'; ctx.fillRect(x - u, y - 7 * u, 2 * u, u); } }
+  // the base
+  { const [x, y] = S(sim.hq.x, sim.hq.y), u = 2 * k; ctx.strokeStyle = sim.hp < 60 ? '#e2574c' : '#f5c83a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y, (20 + 2 * Math.sin(now / 300)) * k / 1.7, (11 + Math.sin(now / 300)) * k / 1.7, 0, 0, 7); ctx.stroke();
+    ctx.fillStyle = '#14161c'; ctx.fillRect(x - 1, y - 12 * u, u / 2 + 2, 12 * u); ctx.fillStyle = '#f5c83a'; ctx.fillRect(x + u / 2, y - 12 * u, 5 * u, 3 * u); ctx.fillStyle = '#14161c'; ctx.fillRect(x + u / 2 + u, y - 11 * u, u, u);
+    ctx.font = '12px Jua, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#14161c'; ctx.strokeText('본부', x, y + 16); ctx.fillStyle = '#fff'; ctx.fillText('본부', x, y + 16); }
+  for (const q of sim.squads) { const [x, y] = S(q.x, q.y); person(x - 3, y, '#f5c83a', k); person(x + 4, y + 2, '#6fc3ff', k); const [bx, by] = S(q.b.x, q.b.y); ctx.strokeStyle = '#f5c83a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, by, 9, 0, 7); ctx.stroke(); }
+  for (const z of sim.zombies) { if (!vis(z.x, z.y, 20)) continue; const [x, y] = S(z.x, z.y); person(x, y + (z.at || z.atHQ ? Math.round(Math.sin(now / 70 + z.sp) * 1.5) : 0), '#7bd36a', k, z.hit > 0); }
+  ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 2; for (const sh of sim.shots) { const [a, b] = S(sh.x0, sh.y0), [c, d] = S(sh.x1, sh.y1); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); }
+  // off-screen threat arrows at night
+  if (sim.phase === 'night') { ctx.fillStyle = '#ff5046'; const seen = new Set(); for (const z of sim.zombies) { const [x, y] = S(z.x, z.y); if (x >= 0 && y >= 0 && x <= W && y <= H) continue; const a = Math.atan2(y - H / 2, x - W / 2), key = Math.round(a * 3); if (seen.has(key)) continue; seen.add(key);
+      const r = Math.min(W, H) / 2 - 24, px = W / 2 + Math.cos(a) * r, py = Math.max(110, Math.min(H - 130, H / 2 + Math.sin(a) * (H / 2 - 120))); ctx.save(); ctx.translate(px, py); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-8, -9); ctx.lineTo(-8, 9); ctx.fill(); ctx.restore(); } }
+}
+
+// ---------------------------------------------------------------- HUD, hints, messages
+let toastT = 0; function toast(html, ms = 3200) { const t = $('toast'); t.innerHTML = html; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { t.style.display = 'none'; }, ms); }
+function panel(html) { const p = $('panel'); if (!html) { p.style.display = 'none'; return; } p.innerHTML = html; p.style.display = 'block'; }
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function hud() { if (!sim) return; const C = sim.C;
+  $('hp').textContent = Math.ceil(sim.hp); $('hpBar').firstChild.style.width = sim.hp / C.HQ_HP * 100 + '%'; $('hpBar').firstChild.style.background = sim.hp < 60 ? '#e2574c' : '#7bd36a';
+  $('mat').textContent = sim.mat; $('food').textContent = sim.food; $('surv').textContent = sim.surv;
+  if (sim.phase === 'setup') { $('dayL').textContent = '준비'; $('clk').textContent = '—'; }
+  else { const night = sim.phase === 'night', left = (night ? C.NIGHT : C.DAY) - sim.pt; $('dayL').textContent = `${sim.day}/${C.NIGHTS}일차 ${night ? '🌙 밤' : '☀ 낮'}`; $('clk').textContent = sim.phase === 'win' || sim.phase === 'lose' ? '—' : mmss(Math.max(0, left)); $('clkBar').firstChild.style.width = sim.clock * 100 + '%'; $('clkBar').firstChild.style.background = night ? '#8f7bff' : '#f5c83a'; }
+  for (const [id, m] of [['bBar', 'bar'], ['bTur', 'tur'], ['bTrap', 'trap'], ['bScav', 'scav']]) $(id).classList.toggle('on', mode === m);
+  $('bNight').style.display = sim.phase === 'day' ? '' : 'none';
+  const posts = sim.turrets.length;
+  $('hint').innerHTML = sim.phase === 'setup' ? '<b>본부</b>로 삼을 건물을 탭하세요. 이름이 붙은 큰 건물이 좋습니다.'
+    : { bar: '<b>도로</b>를 탭해 방벽(바리케이드)을 놓습니다. 좀비가 멈춰 서서 부숩니다.', tur: `<b>도로</b>를 탭해 초소를 세웁니다. 한 곳에 생존자 한 명 · 지금 ${sim.manned}/${posts}곳 가동`, trap: '<b>도로</b>를 탭해 함정을 놓습니다. 지나가는 좀비 8마리까지 다칩니다.',
+        scav: sim.phase === 'day' ? `색 점이 찍힌 <b>건물</b>을 탭하면 수색대가 갑니다 · 출동 ${sim.squads.length}/${Math.max(0, Math.min(C.SQUADS, sim.surv - 1))}` : '수색은 낮에만 나갑니다.' }[mode]
+      || (sim.phase === 'night' ? `좀비 ${sim.zombies.length + sim.toSpawn}마리 · 처치 ${sim.kills}` : `빨간 점선이 <b>오늘 밤 좀비가 올 길</b>입니다 · 밤에 ${sim.nightN}마리`);
+  for (const ev of sim.events) {
+    if (ev.type === 'loot') toast(`🎒 <b>${ev.b.name || C.KIND[ev.b.k]}</b> 수색 완료<br>자재 +${ev.mat} · 식량 +${ev.food}${ev.surv ? ` · 생존자 +${ev.surv} 합류!` : ''}`, 2400);
+    if (ev.type === 'night') { toast(`🌙 <b>${sim.day}일차 밤</b><br>좀비 ${ev.n}마리가 몰려옵니다.`, 3500); if (mode === 'scav') setMode(null); }
+    if (ev.type === 'lost') toast(`🌙 <b>${sim.day}일차 밤</b><br>수색대 ${ev.n}팀이 돌아오지 못했습니다. 생존자 −${ev.n}`, 4500);
+    if (ev.type === 'broken') toast('🚧 방벽이 무너졌습니다!', 2000);
+    if (ev.type === 'dawn') { nearList(); toast(`☀ <b>${sim.day}일차 아침</b><br>밤을 버텼습니다. 식량 −${ev.ate}${ev.short ? ` · 굶주려 ${ev.short}명이 떠났습니다` : ''}<br><small>오늘 밤 ${sim.nightN}마리 · 길 ${sim.lanes.length}곳</small>`, 4500); }
+    if (ev.type === 'win' || ev.type === 'lose') { const w = ev.type === 'win'; $('over').style.display = 'flex'; $('over').querySelector('h1').textContent = w ? '🚁 구조 성공!' : '☠ 본부 함락'; $('over').querySelector('h1').style.color = w ? '#f5c83a' : '#e2574c';
+      $('over').querySelector('h2').textContent = w ? `${C.NIGHTS}일을 버텼습니다` : `${sim.day}일차 밤에 무너졌습니다`;
+      $('overP').innerHTML = `처치한 좀비 <b>${sim.kills}</b>마리\n남은 생존자 <b>${sim.surv}</b>명 · 본부 <b>${Math.ceil(sim.hp)}</b>\n뒤진 건물 <b>${sim.blds.filter(b => b.looted).length - 1}</b>곳 · 지은 방어물 <b>${sim.items.length}</b>개` + (w ? '' : '\n\n빨간 점선 길목에 초소를 세우고, 그 바깥쪽에 방벽을 두어 좀비를 사거리 안에 붙잡아 보세요.');
+      $('go').textContent = '다시 하기'; $('go').onclick = () => location.reload(); }
+  }
+  sim.events.length = 0;
+}
+function setMode(m) { mode = mode === m ? null : m; panel(null); if (mode === 'scav') nearList(); hud(); }
+$('bBar').onclick = () => setMode('bar'); $('bTur').onclick = () => setMode('tur'); $('bTrap').onclick = () => setMode('trap'); $('bScav').onclick = () => setMode('scav');
+$('bFix').onclick = () => { if (!sim || !sim.hq) return; const e = sim.repair(); toast(e || `🔧 본부 수리 +${sim.C.REPAIR.hp}`, 1500); hud(); };
+$('bNight').onclick = () => { if (!sim || sim.phase !== 'day') return; if (sim.squads.length) { toast('수색대가 아직 밖에 있습니다. 돌아온 뒤에 누르세요.', 2200); return; } sim.skipDay(); };
+$('spd').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 3 : 1; $('spd').textContent = speed + 'x'; };
+
+// ---------------------------------------------------------------- taps
+let LABELS = [], NEAR = [];
+function nearList() { if (!sim || !sim.hq) return; NEAR = sim.blds.filter(b => { if (Math.abs(b.x - sim.hq.x) > 1500 || Math.abs(b.y - sim.hq.y) > 1500) return false; const n = sim.nodeOf(b); return n && sim.dist[n.i] <= sim.C.SCAV_R; }); }
+function tap(sx, sy) { if (!sim) return; const p = toW(sx, sy), C = sim.C;
+  if (sim.phase === 'setup') { const b = sim.bldNear(p.x, p.y) ; if (!b) { toast('건물을 탭하세요', 1400); return; } pick = b;
+    panel(`<b>${b.name || C.KIND[b.k]}</b> · ${C.KIND[b.k]} · ${b.floors}층<br>여기를 본부로 삼을까요? 주변에 건물이 많을수록 수색하기 좋습니다.<div class="row"><button id="pNo">다른 곳</button><button id="pYes" class="go">본부로 정하기</button></div>`);
+    $('pNo').onclick = () => { pick = null; panel(null); }; $('pYes').onclick = () => { const e = sim.setHQ(b); if (e) { toast(e); return; } pick = null; panel(null); nearList(); cam.z = Math.max(cam.z, 0.9); lookAt(sim.hq.x, sim.hq.y); clampCam();
+      toast(`<b>본부 설치 완료</b><br>낮 동안 <b>수색</b>으로 물자를 모으고, 빨간 점선 길목을 막으세요.<br><small>첫 밤에는 좀비 ${sim.nightN}마리가 옵니다</small>`, 6000); hud(); }; return; }
+  if (sim.phase !== 'day' && sim.phase !== 'night') return;
+  if (mode === 'bar' || mode === 'tur' || mode === 'trap') { const e = sim.build(mode, p.x, p.y); if (e) toast(e, 1600); hud(); return; }
+  if (mode === 'scav') { const b = sim.bldNear(p.x, p.y, o => !o.looted); if (!b) { toast('수색할 건물을 탭하세요', 1300); return; } const e = sim.canScav(b); if (e) { toast(e, 1600); return; }
+    const L = sim.lootOf(b), eta = sim.eta(b), late = eta > C.DAY - sim.pt;
+    panel(`<b>${b.name || C.KIND[b.k]}</b> · ${C.KIND[b.k]}<br>예상: 자재 +${L.mat} · 식량 +${L.food}${L.surv ? ' · 생존자가 있을 수 있음' : ''}<br>왕복 ${Math.ceil(eta)}초${late ? ' · <span style="color:#e2574c">해가 지기 전에 못 돌아옵니다</span>' : ''}<div class="row"><button id="pNo">취소</button><button id="pYes" class="go">수색대 보내기</button></div>`);
+    $('pNo').onclick = () => panel(null); $('pYes').onclick = () => { const e2 = sim.scavenge(b); if (e2) toast(e2, 1600); panel(null); hud(); }; return; }
+  const it = sim.items.find(i => Math.hypot(i.x - p.x, i.y - p.y) < 22 / Math.min(1, cam.z));
+  if (it) { const nm = { bar: '방벽', tur: '초소', trap: '함정' }[it.type]; panel(`<b>${nm}</b>${it.type === 'bar' ? ` · 내구 ${Math.ceil(it.hp)}/${C.BAR_HP}` : it.type === 'trap' ? ` · 남은 횟수 ${it.uses}` : it.on === false ? ' · 지킬 사람이 없음' : ' · 가동 중'}<div class="row"><button id="pNo">닫기</button><button id="pYes">철거</button></div>`);
+    $('pNo').onclick = () => panel(null); $('pYes').onclick = () => { if (!it.gone) sim.drop(it); panel(null); }; return; }
+  panel(null);
+}
+const ptrs = new Map(); let moved = 0, t0 = 0, pinch = 0;
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.size === 1) { moved = 0; t0 = performance.now(); } else { moved = 99; const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); } });
+cv.addEventListener('pointermove', e => { const p = ptrs.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (ptrs.size === 1) { moved += Math.abs(dx) + Math.abs(dy); if (moved > 8) { cam.x -= dx / cam.z; cam.y -= dy / cam.z; } p.x = e.clientX; p.y = e.clientY; }
+  else if (ptrs.size === 2) { p.x = e.clientX; p.y = e.clientY; const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, w = toW(cx, cy); if (pinch > 0) { cam.z *= d / pinch; clampCam(); cam.x = w.x - cx / cam.z; cam.y = w.y - cy / cam.z; } pinch = d; }
+  clampCam(); });
+const up = e => { const had = ptrs.delete(e.pointerId); if (had && !ptrs.size && moved <= 8 && performance.now() - t0 < 500) tap(e.clientX, e.clientY); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => ptrs.delete(e.pointerId));
+cv.addEventListener('wheel', e => { e.preventDefault(); const w = toW(e.clientX, e.clientY); cam.z *= e.deltaY < 0 ? 1.15 : 1 / 1.15; clampCam(); cam.x = w.x - e.clientX / cam.z; cam.y = w.y - e.clientY / cam.z; clampCam(); }, { passive: false });
+
+// ---------------------------------------------------------------- boot and loop
+let last = 0; function frame(now) { const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now;
+  if (sim && started && !window.PAUSED) { const n = speed; for (let i = 0; i < n; i++) sim.update(dt); }
+  draw(now); hud(); requestAnimationFrame(frame); }
+(async () => { try {
+  const J = f => fetch(BASE + 'data/' + f).then(r => { if (!r.ok) throw new Error(f + ' ' + r.status); return r.json(); });
+  const [proj, roads, blds] = await Promise.all([J('projection.json'), J('roads.json'), J('buildings.json')]);
+  PROJ = proj; for (let i = 0; i < proj.tiles.levels.length; i++) tiles.push(new Map());
+  sim = new ZSim.Sim(roads, blds, QS.has('seed') ? +QS.get('seed') : (Date.now() >>> 0)); window.sim = sim;
+  LABELS = sim.blds.filter(b => b.name && b.w >= 4 && !/^[0-9A-Za-z]{1,4}동?$/.test(b.name)).sort((a, b) => b.w - a.w).slice(0, 90);
+  cam.z = Math.max(W / proj.image[0], H / proj.image[1]) * 1.6; lookAt(proj.image[0] * 0.48, proj.image[1] * 0.56); clampCam();
+} catch (e) { $('overP').textContent = '지도를 불러오지 못했습니다: ' + e.message; } })();
+$('go').onclick = () => { if (!sim) return; started = true; $('over').style.display = 'none'; hud(); };
+window.cam = cam; window.lookAt = lookAt; window.setMode = setMode; window.tapAt = tap;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
