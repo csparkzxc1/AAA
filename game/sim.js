@@ -34,7 +34,7 @@
     // difficulty, chosen when a game starts: factors on start money, the rider goal, running costs, patience, time between incidents and fines; rescue = emergency loans before bankruptcy
     DIFF: { easy:   { name: '쉬움',   money: 1.25, goal: 0.9,  cost: 0.85, pat: 1.2, rescue: 2, inc: 1.8,  fine: 0 },
             normal: { name: '보통',   money: 1,    goal: 1,    cost: 1,    pat: 1,   rescue: 1, inc: 1,    fine: 1 },
-            hard:   { name: '어려움', money: 0.92, goal: 1.1,  cost: 1.04, pat: 0.95, rescue: 0, inc: 0.65, fine: 2 } },
+            hard:   { name: '어려움', money: 0.92, goal: 1.08, cost: 1.03, pat: 0.95, rescue: 1, inc: 0.65, fine: 2 } },
     REFUND: 0.5,           // share of the price returned when a stop or bus is removed
     GOAL: 3000,            // passengers in one day
     MINOR_ROAD_PENALTY: 1.6, // routing prefers main roads
@@ -61,6 +61,7 @@
     XFER: 0.5,             // a trip that needs one transfer attracts this share of a direct trip's riders
     GROW: null,
     // ---- deeper game
+    STAGES: [{ f: 1, bonus: 1000000 }, { f: 1.5, lines: 3, bonus: 1500000 }, { f: 2.2, lines: 4, cover: 0.3 }],   // a city is cleared stage by stage: passengers in one day (x the goal), running lines, share of homes and offices within reach of a served stop
     STARS: { WORTH: 4, STREAK: 3 },        // star 2: company worth >= WORTH x the starting money; star 3: grade A on STREAK days running
     LOAN: 3000000, LOAN_RATE: 0.04,        // one bank loan per game (taken by hand, or automatically instead of going bankrupt); interest per day
     PEAK: [[6, 10], [17, 21]], REST_COST: 0.35,   // 'peak' dispatch: every second bus of the line rests outside these hours at this share of its running cost
@@ -182,7 +183,7 @@
       for (const d of this.blds || []) { d.stop = null; d.own = null; }
       for (const d of this.demand) { d.g = 1; d.w = d.w0; }
       this.endless = false;
-      this.stars = [0, 0, 0]; this.streakA = 0; this.loan = 0; this.loanUsed = false; this.loans = 0; if (!this.D) { this.D = C.DIFF.normal; this.diff = 'normal'; } this.maxBuses = 0;
+      this.stars = [0, 0, 0]; this.stage = 0; this.cov = 0; this.streakA = 0; this.loan = 0; this.loanUsed = false; this.loans = 0; if (!this.D) { this.D = C.DIFF.normal; this.diff = 'normal'; } this.maxBuses = 0;
       this.fx = []; this.incident = null; this.incN = 0; this.incT = C.DAY_SEC * 1.15; this.strikeDay = 0;
       this.depot = false;
       this.pairs = [];
@@ -324,6 +325,16 @@
     }
     star(n) { if (this.stars[n]) return; this.stars[n] = 1; this.events.push({ type: 'star', n }); this.notice(['하루 승객 목표 달성', `회사 가치 ₩${C.START_MONEY * C.STARS.WORTH / 1e4}만 달성`, `서비스 평가 A등급 ${C.STARS.STREAK}일 연속`][n] + ' — ★ 획득', 'good'); }
     get worthGoal() { return C.START_MONEY * C.STARS.WORTH; }
+    /** the passenger target of the stage being played */
+    get goal() { return Math.round(C.GOAL * (1 + (C.STAGES[Math.min(this.stage, C.STAGES.length - 1)].f - 1) * (C.STAGE_K || 1)) / 50) * 50; }   // STAGE_K: a city can stretch or soften its later stages
+    /** share of home and office weight that sits within reach of a stop on a line with buses */
+    coverage() { let all = 0, got = 0; for (const d of this.demand) if (d.t === 'r' || d.t === 'o') { all += d.w; if (d.stop && d.stop.lines && d.stop.lines.some(l => l.buses > 0)) got += d.w; } return all ? got / all : 0; }
+    get liveLines() { return this.lines.filter(l => l.buses > 0).length; }
+    /** what the current stage asks for, and how far along each part is */
+    stageInfo() { const S = C.STAGES, st = S[Math.min(this.stage, S.length - 1)], parts = [{ k: 'pax', label: '하루 승객', have: Math.max(this.today, 0), need: this.goal, ok: this.today >= this.goal }];
+      if (st.lines) parts.push({ k: 'lines', label: '운행 노선', have: this.liveLines, need: st.lines, ok: this.liveLines >= st.lines });
+      if (st.cover) parts.push({ k: 'cover', label: '생활권 연결', have: Math.round(this.cov * 100), need: Math.round(st.cover * 100), pct: true, ok: this.cov >= st.cover });
+      return { n: Math.min(this.stage, S.length - 1) + 1, of: S.length, parts, ok: parts.every(p => p.ok), bonus: st.bonus || 0 }; }
     // ---- incidents: something happens, the player picks one of two answers
     addFx(k, f, days, line) { this.fx.push({ k, f, until: this.day + days - 1, line }); this.tune(); }
     newIncident() {
@@ -788,7 +799,7 @@
       if (this.t >= this.reqT) { this.reqT = this.t + C.DAY_SEC * C.REQ_EVERY; if (this.reqs.length < C.REQ_MAX && this.stops.length) this.newRequest(); }
       if ((this.reqTick += dt) < 1) return;
       this.reqTick = 0;
-      this.stepMini();
+      this.stepMini(); this.cov = this.coverage();
       if (!this.stars[1] && this.worth >= this.worthGoal) this.star(1);
       if (C.INCIDENTS && C.EVENTS) {
         if (this.incident && this.t >= this.incident.due) this.answer(0);
@@ -879,7 +890,7 @@
         reqs: this.reqs.map(q => ({ id: q.id, from: this.demand.indexOf(q.from), to: this.demand.indexOf(q.to), dist: q.dist, due: q.due, reward: q.reward })), nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
         stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay, use: s.use || 0, useY: s.useY || 0, heat: s.heat || 0 })),
         endless: !!this.endless, lotsV: 3, lots: this._lots || this.blds.filter(d => d.own).map(d => ({ i: d.i, paid: d.own.paid, day: d.own.day, lv: d.own.lv || 0 })),
-        stars: this.stars, streakA: this.streakA, loan: this.loan, loanUsed: this.loanUsed, loans: this.loans, diff: this.diff, maxBuses: this.maxBuses, fx: this.fx, incN: this.incN, incT: this.incT, strikeDay: this.strikeDay, depot: this.depot,
+        stars: this.stars, stage: this.stage, streakA: this.streakA, loan: this.loan, loanUsed: this.loanUsed, loans: this.loans, diff: this.diff, maxBuses: this.maxBuses, fx: this.fx, incN: this.incN, incT: this.incT, strikeDay: this.strikeDay, depot: this.depot,
         grow: this.demand.map((d, i) => d.g > 1 ? [i, Math.round(d.g * 1000) / 1000] : null).filter(Boolean),
         lines: this.lines.map(lineOut),
         buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver, born: b.born || 1, dd: b.dd ? 1 : undefined })) };
@@ -911,7 +922,7 @@
         for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue', 'reqN', 'reqT', 'reqDone', 'mile']) if (o[k] !== undefined) this[k] = o[k];
         this.led = Object.assign(this.newLedger(), this.led);
         this.setDiff(o.diff || 'normal'); this.loans = o.loans != null ? o.loans : (this.loanUsed ? 1 : 0);
-        for (const [k, d] of [['stars', [0, 0, 0]], ['streakA', 0], ['loan', 0], ['loanUsed', false], ['maxBuses', this.buses.length], ['fx', []], ['incN', 0], ['incT', this.t + C.DAY_SEC], ['strikeDay', 0], ['depot', false], ['stamps', []], ['livery', false], ['miniN', 0], ['goodwill', 0], ['miniDone', { lost: 0, full: 0, trip: 0 }]]) this[k] = o[k] !== undefined ? o[k] : d;
+        for (const [k, d] of [['stars', [0, 0, 0]], ['stage', 0], ['streakA', 0], ['loan', 0], ['loanUsed', false], ['maxBuses', this.buses.length], ['fx', []], ['incN', 0], ['incT', this.t + C.DAY_SEC], ['strikeDay', 0], ['depot', false], ['stamps', []], ['livery', false], ['miniN', 0], ['goodwill', 0], ['miniDone', { lost: 0, full: 0, trip: 0 }]]) this[k] = o[k] !== undefined ? o[k] : d;
         for (const [i, g] of o.grow || []) if (this.demand[i]) this.demand[i].g = g;
         this.endless = !!o.endless; if (o.lotsV === 3 && !this.all.length) this._lots = o.lots; else for (const q of o.lots || []) { const d = o.lotsV === 3 ? this.all[q.i] : null; if (d && d.buy) d.own = { paid: q.paid, day: q.day, lv: q.lv || 0 }; else this.money += q.paid; }   // older saves counted property differently: refunded
         this.reqs = (o.reqs || []).map(q => Object.assign({}, q, { from: this.demand[q.from], to: this.demand[q.to] })).filter(q => q.from && q.to);
@@ -1058,7 +1069,10 @@
       if (this.today > this.best) this.best = this.today;
       if (C.REQ) this.stepRequests(dt);
       if (this.today >= C.GOAL && !this.stars[0]) this.star(0);
-      if (!this.endless && this.today >= C.GOAL) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
+      if (!this.endless && this.today >= this.goal) { const I = this.stageInfo();
+        if (I.ok) { if (this.stage >= C.STAGES.length - 1) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
+          this.stage++; this.money += I.bonus; this.dayIncome += I.bonus; this.led.subsidy += I.bonus;
+          this.notice(`${I.n}단계 통과 — 시 지원금 ₩${I.bonus / 1e4}만`, 'good'); this.events.push({ type: 'stage', n: I.n, bonus: I.bonus }); } }
       if (this.money < 0 && C.LOAN && this.loans < this.D.rescue) { this.takeLoan(true); this.events.push({ type: 'rescue' }); }
       if (this.money < 0) { this.state = 'lose'; this.events.push({ type: 'lose' }); return; }
       if (this.t >= this.day * C.DAY_SEC) {

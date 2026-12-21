@@ -208,18 +208,18 @@ function advice(r) {
   if (net < 0) return '지출이 수입보다 큽니다. 승객이 적은 노선의 버스를 줄이고, 수요가 큰 곳으로 정류장을 옮기세요.';
   if (sim.loan && sim.money > sim.loan * 1.5) return `대출 ₩${won(sim.loan)}의 이자가 매일 나갑니다. <b>회사 정보 › 자금</b>에서 갚으세요.`;
   if (r.grade && 'CD'.includes(r.grade)) return `시 평가가 ${r.grade}등급입니다. 놓친 승객을 줄이면 등급과 지원금이 오릅니다.`;
-  if (r.pax < C.GOAL && sim.money >= cheap * 2) return top && r.lost > r.pax * 0.08 ? `${no(top)} 노선이 가장 붐빕니다. <b>버스를 늘리면</b> 놓치는 승객이 줄어듭니다.` : '자금에 여유가 있습니다. 👥 수요 지도에서 아직 테두리가 없는 큰 원을 찾아 <b>새 노선</b>을 내세요.';
+  if (r.pax < sim.goal && sim.money >= cheap * 2) return top && r.lost > r.pax * 0.08 ? `${no(top)} 노선이 가장 붐빕니다. <b>버스를 늘리면</b> 놓치는 승객이 줄어듭니다.` : '자금에 여유가 있습니다. 👥 수요 지도에서 아직 테두리가 없는 큰 원을 찾아 <b>새 노선</b>을 내세요.';
   if (sim.money > 5e6) return '여유 자금으로 정류장 주변 <b>업무용 빌딩</b>을 사 두면 매일 임대료가 들어옵니다.';
   return '순조롭습니다. 목표까지 남은 승객을 채울 노선을 하나 더 구상해 보세요.';
 }
 function daySummary(r) {
-  const C = sim.C, net = r.income - r.cost, mx = Math.max(r.income, r.cost, 1), tot = r.pax + r.lost, pct = Math.min(100, r.pax / C.GOAL * 100);
+  const C = sim.C, net = r.income - r.cost, mx = Math.max(r.income, r.cost, 1), tot = r.pax + r.lost, pct = Math.min(100, r.pax / sim.goal * 100);
   const bar = (label, v, col) => `<div class="hb"><span class="hl">${label}</span><span class="ht"><i style="width:${Math.max(2, v / mx * 100)}%;background:${col}"></i></span><span class="hv">₩${won(v)}</span></div>`;
   const lines = sim.lines.filter(l => l.last).sort((a, b) => b.last.pax - a.last.pax).slice(0, 4);
   $('daySB').innerHTML = `<h1>${r.day}일차 결산</h1><div class="sub">${esc(boss)} 사장님 · ${CONF.name}${seasonOn() ? ' · ' + SEASON.name : ''} · 내일 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + esc(sim.fest.name) : ''}</div>
     <div class="net" style="color:${net >= 0 ? '#53c556' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</div>
     ${bar('수입', r.income, '#53c556')}${bar('지출', r.cost, '#ff6b5e')}
-    <div class="box"><div class="row"><span>승객 <b>${r.pax.toLocaleString()}명</b> / 목표 ${C.GOAL.toLocaleString()}명</span><span>${Math.round(pct)}%</span></div>
+    <div class="box"><div class="row"><span>승객 <b>${r.pax.toLocaleString()}명</b> / 목표 ${sim.goal.toLocaleString()}명</span><span>${Math.round(pct)}%</span></div>
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="row"><span class="dim">놓친 승객</span><span>${r.lost.toLocaleString()}명${tot ? ` (${Math.round(r.lost / tot * 100)}%)` : ''}</span></div>
       ${r.grade ? `<div class="row"><span class="dim">시 평가</span><span><b>${r.grade}</b>등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}</span></div>` : ''}
@@ -239,7 +239,7 @@ const TSTEPS = [
   { msg: () => mode === 'line' ? '정류장 두 곳을 차례로 탭하고, <b>노선</b> 버튼을 한 번 더 눌러 완성하세요.' : '이제 <b>노선</b> 버튼을 누르세요.', hl: 'bLine', ok: () => sim.lines.length >= 1 },
   { msg: () => mode === 'bus' ? '지도 위의 색 선(노선)을 탭하면 버스가 한 대 들어갑니다.' : '<b>버스</b> 버튼을 누르세요.', hl: 'bBus', ok: () => sim.buses.length >= 1 },
   { msg: () => '버스가 승객을 태우면 요금이 들어옵니다. 정류장 위 숫자는 기다리는 사람 수입니다.', ok: () => sim.today >= 5 || TUT.t > 25 },
-  { msg: () => `준비 끝! 위쪽 <b>오늘 승객</b>이 ${sim.C.GOAL.toLocaleString()}명이 되면 클리어입니다. 왼쪽 <b>👥</b> 버튼으로 사람이 많은 곳을 찾아 이으세요.`, ok: () => TUT.t > 10 },
+  { msg: () => `준비 끝! 위쪽 <b>오늘 승객</b>이 ${sim.goal.toLocaleString()}명이 되면 1단계 통과입니다(모두 ${sim.C.STAGES.length}단계). 왼쪽 <b>👥</b> 버튼으로 사람이 많은 곳을 찾아 이으세요.`, ok: () => TUT.t > 10 },
 ];
 function tutEnd() { TUT.on = false; store.set('tutDone', true); $('tut').style.display = 'none'; document.body.classList.remove('tut'); for (const b of document.querySelectorAll('.pulse')) b.classList.remove('pulse'); }
 function tutStep(dt) {

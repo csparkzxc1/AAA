@@ -19,11 +19,13 @@ function stopAt(s, key) { const p = s.project(...P[key]); const e = s.addStop(p.
 function line(s, keys) { const ids = keys.map(k => stopAt(s, k)).filter(v => v !== null); return ids.length >= 2 && !s.addLine(ids) ? s.lines[s.lines.length - 1] : null; }
 
 /** run until win / lose / maxDays; `think` is called every 2 s of game time to act like a player */
+const LATE = require('./stageplay.js')(C); C.STAGE_K = +process.env.STAGEK || 1;
 function play(name, setup, think, maxDays = 14) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const s = mk(); setup(s);
-  while (s.state === 'play' && s.day <= maxDays) { s.update(2); if (think) think(s); }
+  while (s.state === 'play' && s.day <= (+process.env.DAYS || maxDays)) { s.update(2); if (think) think(s); }
   const h = s.history.map(r => `${r.pax}${r.grade || '-'}`).join(' ');
-  console.log(`${name.padEnd(34)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)}  money ${(s.money / 1e4 | 0)}만  stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length}  pax/day: ${h}`);
+  console.log(`${name.padEnd(34)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)}  money ${(s.money / 1e4 | 0)}만  stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length} stage ${s.stage + 1} cov ${Math.round(s.coverage() * 100)}%  pax/day: ${h}`);
   return s;
 }
 // a sensible player: adds a bus to the line with the longest queues whenever there is spare cash
@@ -50,7 +52,7 @@ play('good player: CBD, then expand', s => { s.plan = plan.map(p => p.slice()); 
       const keys = s.plan.shift(), anchor = s.lines.length % 2 ? 5 : 3;
       const ids = keys.map(k => stopAt(s, k)).filter(v => v !== null);
       if (!s.addLine([...ids, anchor])) { const l = s.lines[s.lines.length - 1]; s.addBus(l); s.addBus(l); }
-    } else reinvest(s.plan.length ? 1500000 : 300000)(s);
+    } else if (s.plan.length) reinvest(Math.max(1500000, s.buses.length * 70000))(s); else LATE(s);
   }, 20);
 
 // levers: same CBD line with 5 buses for 6 days, one lever moved at a time

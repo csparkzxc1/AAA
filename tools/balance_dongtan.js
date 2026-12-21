@@ -11,10 +11,12 @@ const P = { stn: [127.0957, 37.2003], samsung: [127.0620, 37.2200], samsungS: [1
   gSeoul: [127.0880, 37.2290], gSuwon: [127.0502, 37.2288], gByeongjeom: [127.0415, 37.2128] };
 const stop = (s, k) => { const i = s.stops.findIndex(o => o.key === k); if (i >= 0) return s.stops[i].id; const p = (k === 'gSeoul' && s.demand.find(d => d.t === 'g' && d.hw)) || s.project(...P[k]);  if (s.addStop(p.x, p.y, 300)) return null; s.stops[s.stops.length - 1].key = k; return s.stops[s.stops.length - 1].id; };
 const line = (s, keys, nb, type = 'blue') => { const ids = keys.map(k => stop(s, k)).filter(v => v !== null); const e = s.addLine(ids, type); if (e) { console.log('  !', e); return null; } const l = s.lines[s.lines.length - 1]; for (let i = 0; i < nb; i++) s.addBus(l); return l; };
+const LATE = require('./stageplay.js')(C); C.STAGE_K = +process.env.STAGEK || 1;
 function play(name, setup, think, maxDays = 10) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const s = withB(new Sim(...DATA)); setup(s);
-  while (s.state === 'play' && s.day <= maxDays) { s.update(2); if (think) think(s); }
-  console.log(`${name.padEnd(38)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)} money ${(s.money / 1e4 | 0)}만 stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length} pax: ${s.history.map(r => r.pax + (r.grade || '-')).join(' ')}`);
+  while (s.state === 'play' && s.day <= (+process.env.DAYS || maxDays)) { s.update(2); if (think) think(s); }
+  console.log(`${name.padEnd(38)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)} money ${(s.money / 1e4 | 0)}만 stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length} stage ${s.stage + 1} cov ${Math.round(s.coverage() * 100)}% pax: ${s.history.map(r => r.pax + (r.grade || '-')).join(' ')}`);
   return s;
 }
 const reinvest = reserve => s => { let best = null, bq = 25;
@@ -37,4 +39,4 @@ play('main + reinvest', s => line(s, MAIN, 2), reinvest(300000), 10);
 const plan = [[['lake', 'sancheok', 'osan'], 'blue', 'stn'], [['gSeoul', 'techno'], 'red', 'stn'], [['neung', 'central'], 'green', 'meta'], [['yeongcheon', 'techno', 'north'], 'blue', 'stn'], [['gSuwon'], 'red', 'samsung'], [['mokdong', 'cheonggye'], 'green', 'stn'], [['hallym', 'bansong'], 'green', 'meta']];
 play('good player: main, then expand', s => { s.plan = plan.map(p => p.slice()); line(s, MAIN, 2); }, s => {
   if (s.plan.length && s.money > 4 * C.STOP_COST + 2 * 900000 + 300000) { const [keys, type, anchor] = s.plan.shift(); line(s, [...keys, anchor], 2, type); }
-  else reinvest(s.plan.length ? 1500000 : 300000)(s); }, 14);
+  else if (s.plan.length) reinvest(Math.max(1500000, s.buses.length * 70000))(s); else LATE(s); }, 14);

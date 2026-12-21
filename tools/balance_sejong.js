@@ -11,10 +11,12 @@ const P = { gov: [127.2620, 36.5045], govS: [127.2690, 36.5005], city: [127.2890
   gBanseok: [127.2835, 36.4630], gOsong: [127.3020, 36.5310] };
 const stop = (s, k) => { const i = s.stops.findIndex(o => o.key === k); if (i >= 0) return s.stops[i].id; const p = s.project(...P[k]); if (s.addStop(p.x, p.y, 300)) return null; s.stops[s.stops.length - 1].key = k; return s.stops[s.stops.length - 1].id; };
 const line = (s, keys, nb, type = 'blue') => { const ids = keys.map(k => stop(s, k)).filter(v => v !== null); const e = s.addLine(ids, type); if (e) { console.log('  !', e); return null; } const l = s.lines[s.lines.length - 1]; for (let i = 0; i < nb; i++) s.addBus(l); return l; };
+const LATE = require('./stageplay.js')(C); C.STAGE_K = +process.env.STAGEK || 1;
 function play(name, setup, think, maxDays = 10) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   const s = withB(new Sim(...DATA)); setup(s);
-  while (s.state === 'play' && s.day <= maxDays) { s.update(2); if (think) think(s); }
-  console.log(`${name.padEnd(38)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)} money ${(s.money / 1e4 | 0)}만 stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length} pax: ${s.history.map(r => r.pax + (r.grade || '-')).join(' ')}`);
+  while (s.state === 'play' && s.day <= (+process.env.DAYS || maxDays)) { s.update(2); if (think) think(s); }
+  console.log(`${name.padEnd(38)} ${s.state.padEnd(5)} day ${String(s.day).padStart(2)} money ${(s.money / 1e4 | 0)}만 stops ${s.stops.length} lines ${s.lines.length} buses ${s.buses.length} stage ${s.stage + 1} cov ${Math.round(s.coverage() * 100)}% pax: ${s.history.map(r => r.pax + (r.grade || '-')).join(' ')}`);
   return s;
 }
 const reinvest = reserve => s => { let best = null, bq = 25;
@@ -35,4 +37,4 @@ play('spine + reinvest', s => line(s, MAIN, 2), reinvest(300000), 10);
 const plan = [[['first', 'dajeong', 'jongchon', 'areum'], 'blue', 'saerom'], [['term', 'daepyeong', 'boram', 'city'], 'blue', 'naseong'], [['goun'], 'green', 'areum'], [['lab', 'sodam', 'city', 'lake'], 'blue', 'govS'], [['hosp'], 'green', 'dodam']];
 play('good player: spine, then expand', s => { s.plan = plan.map(p => p.slice()); line(s, MAIN, 2); }, s => {
   if (s.plan.length && s.money > 4 * C.STOP_COST + 2 * 900000 + 300000) { const [keys, type, anchor] = s.plan.shift(); line(s, [...keys, anchor], 2, type); }
-  else reinvest(s.plan.length ? 1500000 : 300000)(s); }, 14);
+  else if (s.plan.length) reinvest(Math.max(1500000, s.buses.length * 70000))(s); else LATE(s); }, 14);
