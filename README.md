@@ -152,3 +152,4 @@ node tools/balance.js                        # 헤드리스 밸런스 시뮬레�
 버스 게임과 별개인 두 번째 게임이다. 경주 지도 타일·도로·건물 데이터(`game/cities/gyeongju/`)를 그대로 읽는다. 로컬에서는 프로젝트 루트에서 `python3 -m http.server 8000` 후 `http://localhost:8000/zombie/`.
 - 규칙은 `zombie/zsim.js`(DOM 없음), 화면은 `zombie/index.html`. 본부 건물을 고르고, 낮(75초)에는 수색대로 자재·식량·생존자를 모으고 도로에 방벽·초소·함정을 놓는다. 밤(60초)마다 좀비가 예고된 길로 본부에 몰려오고, 일곱 밤을 버티면 클리어.
 - `node tools/zbot.js`: 대본 플레이. 방어 없이는 4일차 밤에 함락, 길목마다 초소+방벽을 놓는 단순한 대본은 9판 중 6판 클리어.
+- 도시 4곳 추가(전주·제주·부산·서울 강남): 순서는 경주 → 전주 → 세종 → 제주 → 동탄 → 검단 → 송도 → 부산 → 서울 중구 → 서울 강남. 지도는 `TYCOON_CITY=<도시> python3 -m tycoon.render --stage 5 --export`로 만든다. 역과 거점은 `tycoon/export.py`의 `HUBS_BY_CITY`에 기억으로 손으로 넣은 좌표라 한두 블록 어긋날 수 있다(`TYCOON_CITY=<도시> python3 tools/rehub.py`로 지도를 다시 그리지 않고 거점만 갱신). 부산·제주는 바다가 들어 있는 Overture 물 데이터를, 제주는 건물도 Overture를 쓴다. 밸런스는 스스로 노선을 짜는 `CITY=<도시> GOAL=n node tools/balance_auto.js`로 쟀다.

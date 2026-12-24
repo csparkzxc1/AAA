@@ -83,3 +83,8 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: 
 #setS button.on, #setS button.go { background: var(--gold); border-color: #ffe58a; color: var(--ink); text-shadow: none; box-shadow: 0 0 0 2px var(--ink), 0 4px 0 1px var(--gold-d), 0 4px 0 3px var(--ink); }
 #undoB { background: var(--gold); color: var(--ink); border-width: 2.5px; box-shadow: 0 0 0 2.5px var(--ink), 0 4px 0 2px var(--ink); font-weight: 400; }
 #moreB { background: var(--coal); border: 2px solid var(--cream); box-shadow: 0 0 0 2px var(--ink); font-weight: 400; }
+
+/* ten cities: tighter city tiles so the start button stays on the first screen */
+#cityRow { gap: 8px 10px; }
+#cityRow button { padding: 4px 4px 5px; font-size: 14.5px; line-height: 1.15; }
+#cityRow button small { font-size: 9.5px; }

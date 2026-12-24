@@ -1,7 +1,7 @@
 // Offline support for the home-screen app.
 // Code is fetched from the network first (so an update is never missed) and falls back to the cache;
 // everything else (map tiles, data, pictures) is served from the cache and refreshed in the background.
-const CACHE = 'bus-tycoon-v4';
+const CACHE = 'bus-tycoon-v5';
 const CODE = /\.(html|js|css|webmanifest)$|\/$/;
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'sim.js', 'town.js', 'extra.js', 'mini.js', 'ui.js', 'theme.css', 'fonts/Jua.woff2', 'manifest.webmanifest'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

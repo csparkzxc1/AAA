@@ -14,8 +14,12 @@ CITIES = {
     "dongtan":  (37.155, 37.230, 127.040, 127.140),   # Dongtan 1 + 2, Samsung Hwaseong campus, lake park
     "geomdan":  (37.560, 37.630, 126.640, 126.745),   # Geomdan new town + old Geomdan, out to Gyeyang station
     "songdo":   (37.350, 37.420, 126.600, 126.700),   # Songdo international city on reclaimed land
+    "jeonju":   (35.800, 35.858, 127.105, 127.170),   # Jeonju: hanok village, old centre, city hall, the university, the station
+    "busan":    (35.090, 35.185, 129.015, 129.085),   # Busan: Nampo-dong and the port, Busan station, Seomyeon, up to city hall
+    "gangnam":  (37.478, 37.530, 127.010, 127.090),   # Gangnam: Sinsa to Yangjae, Gangnam station, Teheran-ro, COEX
+    "jeju":     (33.470, 33.525, 126.455, 126.560),   # Jeju city: airport, old port, city hall, Nohyeong
 }
-CITY_SCALE = {"sejong": 0.8, "dongtan": 0.8, "geomdan": 0.8, "songdo": 0.8}    # px per metre; larger areas are drawn smaller to keep the image manageable
+CITY_SCALE = {"sejong": 0.8, "dongtan": 0.8, "geomdan": 0.8, "songdo": 0.8, "jeonju": 1.0, "busan": 0.8, "gangnam": 0.9, "jeju": 0.8}    # px per metre; larger areas are drawn smaller to keep the image manageable
 import os
 CITY = os.environ.get("TYCOON_CITY", "junggu")
 LAT0, LAT1, LON0, LON1 = CITIES[CITY]
