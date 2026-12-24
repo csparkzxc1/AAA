@@ -34,7 +34,9 @@
     // difficulty, chosen when a game starts: factors on start money, the rider goal, running costs, patience, time between incidents and fines; rescue = emergency loans before bankruptcy
     DIFF: { easy:   { name: '쉬움',   money: 1.25, goal: 0.9,  cost: 0.85, pat: 1.2, rescue: 2, inc: 1.8,  fine: 0 },
             normal: { name: '보통',   money: 1,    goal: 1,    cost: 1,    pat: 1,   rescue: 1, inc: 1,    fine: 1 },
-            hard:   { name: '어려움', money: 0.92, goal: 1.08, cost: 1.03, pat: 0.95, rescue: 1, inc: 0.65, fine: 2 } },
+            hard:   { name: '어려움', money: 0.92, goal: 1.08, cost: 1.03, pat: 0.95, rescue: 1, inc: 0.65, fine: 2 },
+            free:   { name: '자유',   money: 1,    goal: 1,    cost: 1,    pat: 1,   rescue: 0, inc: 1e6,  fine: 0, free: true } },   // sandbox: no goal, no bankruptcy, no incidents
+    FREE_MONEY: 1e9,       // free mode: the purse is refilled to this
     REFUND: 0.5,           // share of the price returned when a stop or bus is removed
     GOAL: 3000,            // passengers in one day
     MINOR_ROAD_PENALTY: 1.6, // routing prefers main roads
@@ -61,6 +63,8 @@
     XFER: 0.5,             // a trip that needs one transfer attracts this share of a direct trip's riders
     GROW: null,
     // ---- deeper game
+    SAT: { FULL: 0.9, CROWD: 0.3, DRIFT: 0.4, LO: 0.97, HI: 1.03 },   // satisfaction: a boarding is 'crowded' above FULL of capacity; demand runs LO..HI with it
+    SCALE: { FROM: 15, STEP: 0.005, MIN: 0.85 },   // fleet-size saving on running costs
     STAGES: [{ f: 1, bonus: 1000000 }, { f: 1.5, lines: 3, bonus: 1500000 }, { f: 2.2, lines: 4, cover: 0.3 }],   // a city is cleared stage by stage: passengers in one day (x the goal), running lines, share of homes and offices within reach of a served stop
     STARS: { WORTH: 4, STREAK: 3 },        // star 2: company worth >= WORTH x the starting money; star 3: grade A on STREAK days running
     LOAN: 3000000, LOAN_RATE: 0.04,        // one bank loan per game (taken by hand, or automatically instead of going bankrupt); interest per day
@@ -143,6 +147,10 @@
         if (new Set(arms.map(e => this.sigAxis(S, ang(e)))).size > 1) { this.signals.push(S); this.sigAt.set(Math.round(n.x) + ':' + Math.round(n.y), S); } });
       // ---- demand
       this.demand = demand.points.map(p => ({ t: p.t, w: p.w, w0: p.w, fx: p.fx, fy: p.fy, x: p.x, y: p.y, lon: p.lon, lat: p.lat, name: p.name || '', stop: null }));
+      // a hub set back from every road (an airport terminal, a campus, a stadium) is pulled to 120 m from the nearest street
+      for (const d of this.demand) if (d.t === 'h') { const q = this.snap(d.x, d.y, 3000, true); if (!q) continue;
+        const m = Math.hypot((q.fx - d.fx) * this.mx, (q.fy - d.fy) * this.my); if (m <= C.RADIUS * 0.6) continue;
+        const k = 120 / m; d.fx = q.fx + (d.fx - q.fx) * k; d.fy = q.fy + (d.fy - q.fy) * k; d.x = q.x + (d.x - q.x) * k; d.y = q.y + (d.y - q.y) * k; }
       // gateways: where commuters from outside the map can be picked up by red (express) lines
       for (const [name, lon, lat, onHw, width] of C.GATES) {
         const p = this.project(lon, lat); let g = null;
@@ -183,7 +191,7 @@
       for (const d of this.blds || []) { d.stop = null; d.own = null; }
       for (const d of this.demand) { d.g = 1; d.w = d.w0; }
       this.endless = false;
-      this.stars = [0, 0, 0]; this.stage = 0; this.cov = 0; this.streakA = 0; this.loan = 0; this.loanUsed = false; this.loans = 0; if (!this.D) { this.D = C.DIFF.normal; this.diff = 'normal'; } this.maxBuses = 0;
+      this.stars = [0, 0, 0]; this.stage = 0; this.cov = 0; this.streakA = 0; this.sat = 0.5; this.crowdN = 0; this.boardN = 0; this.crowd = 0; this.loan = 0; this.loanUsed = false; this.loans = 0; if (!this.D) { this.D = C.DIFF.normal; this.diff = 'normal'; } this.maxBuses = 0;
       this.fx = []; this.incident = null; this.incN = 0; this.incT = C.DAY_SEC * 1.15; this.strikeDay = 0;
       this.depot = false;
       this.pairs = [];
@@ -216,7 +224,8 @@
       const W = C.WEATHER[this.weather] || C.WEATHER.clear;
       this.railF = this.speedF;                      // trams keep their speed whatever the weather
       this.speedF *= W[4]; this.patienceF *= W[5];
-      this.demandF = this.promoF * this.fareF * this.growF * W[3];
+      this.satF = C.SAT.LO + (C.SAT.HI - C.SAT.LO) * (this.sat === undefined ? 0.5 : this.sat);   // happy riders tell their neighbours
+      this.demandF = this.promoF * this.fareF * this.growF * W[3] * this.satF;
       this.fx = (this.fx || []).filter(f => f.until >= this.day); this.fuelF = 1;                 // what the day's incidents changed
       for (const l of this.lines || []) l.slowF = 1;
       for (const f of this.fx) { if (f.k === 'speed') { this.speedF *= f.f; this.railF *= f.f; } else if (f.k === 'demand') this.demandF *= f.f; else if (f.k === 'patience') this.patienceF *= f.f;
@@ -260,9 +269,12 @@
       this.diff = C.DIFF[k] ? k : 'normal'; const D = this.D = C.DIFF[this.diff];
       const B = C.BASE || (C.BASE = { GOAL: C.GOAL, PATIENCE: C.PATIENCE, INC_EVERY: C.INC_EVERY });
       C.GOAL = Math.round(B.GOAL * D.goal / 50) * 50; C.PATIENCE = B.PATIENCE * D.pat; C.INC_EVERY = B.INC_EVERY * D.inc;
-      if (fresh) this.money = Math.round(C.START_MONEY * D.money / 1e5) * 1e5;
+      if (fresh) this.money = D.free ? C.FREE_MONEY : Math.round(C.START_MONEY * D.money / 1e5) * 1e5;
+      if (D.free) this.endless = true;
     }
-    runCost(line) { return (this.wage + this.fuelOf(line) + this.maint) * this.D.cost; }   // one bus, one day
+    /** a big fleet shares its depot, mechanics and spares: from the 16th bus each one trims every bus's running cost by 0.5%, down to -15% */
+    scaleF() { const n = this.buses.length; return n <= C.SCALE.FROM ? 1 : Math.max(C.SCALE.MIN, 1 - (n - C.SCALE.FROM) * C.SCALE.STEP); }
+    runCost(line) { return (this.wage + this.fuelOf(line) + this.maint) * this.D.cost * this.scaleF(); }   // one bus, one day
     isPeak(h = this.hour) { return C.PEAK.some(p => h >= p[0] && h < p[1]); }
     restF() { return this.depot ? C.DEPOT.REST : C.REST_COST; }
     /** a bus's speed factor from its driver's experience */
@@ -323,17 +335,26 @@
       if (!this.loan) return '갚을 대출이 없습니다'; if (this.money < this.loan) return '자금이 부족합니다';
       this.money -= this.loan; this.loan = 0; this.notice('은행 대출을 모두 갚았습니다', 'good'); return null;
     }
-    star(n) { if (this.stars[n]) return; this.stars[n] = 1; this.events.push({ type: 'star', n }); this.notice(['하루 승객 목표 달성', `회사 가치 ₩${C.START_MONEY * C.STARS.WORTH / 1e4}만 달성`, `서비스 평가 A등급 ${C.STARS.STREAK}일 연속`][n] + ' — ★ 획득', 'good'); }
+    star(n) { if (this.stars[n] || this.D.free) return; this.stars[n] = 1; this.events.push({ type: 'star', n }); this.notice(['하루 승객 목표 달성', `회사 가치 ₩${C.START_MONEY * C.STARS.WORTH / 1e4}만 달성`, `서비스 평가 A등급 ${C.STARS.STREAK}일 연속`][n] + ' — ★ 획득', 'good'); }
     get worthGoal() { return C.START_MONEY * C.STARS.WORTH; }
     /** the passenger target of the stage being played */
     get goal() { return Math.round(C.GOAL * (1 + (C.STAGES[Math.min(this.stage, C.STAGES.length - 1)].f - 1) * (C.STAGE_K || 1)) / 50) * 50; }   // STAGE_K: a city can stretch or soften its later stages
     /** share of home and office weight that sits within reach of a stop on a line with buses */
     coverage() { let all = 0, got = 0; for (const d of this.demand) if (d.t === 'r' || d.t === 'o') { all += d.w; if (d.stop && d.stop.lines && d.stop.lines.some(l => l.buses > 0)) got += d.w; } return all ? got / all : 0; }
-    get liveLines() { return this.lines.filter(l => l.buses > 0).length; }
+/** progress on the city's own task. link: listed places on one running line; hub: today's riders at stops beside a named
+     *  place; gate: today's riders at gateway stops; type: running lines of one kind */
+    questHave(Q) { const live = this.lines.filter(l => l.buses > 0), at = (st, f) => st && st.names && st.names.some(f);
+      if (Q.k === 'link') { let best = 0; for (const l of live) { const got = new Set(); for (const id of l.stops) { const st = this.stopOf(id); if (st && st.names) for (const n of st.names) if (Q.names.includes(n)) got.add(n); } best = Math.max(best, got.size); } return best; }
+      if (Q.k === 'hub') { let n = 0; for (const st of this.stops) if (at(st, x => x === Q.name)) n += st.use || 0; return n; }
+      if (Q.k === 'gate') { let n = 0; for (const st of this.stops) if (st.gate) n += st.use || 0; return n; }
+      if (Q.k === 'type') return live.filter(l => (l.type || 'blue') === Q.type).length;
+      return 0; }
+        get liveLines() { return this.lines.filter(l => l.buses > 0).length; }
     /** what the current stage asks for, and how far along each part is */
     stageInfo() { const S = C.STAGES, st = S[Math.min(this.stage, S.length - 1)], parts = [{ k: 'pax', label: '하루 승객', have: Math.max(this.today, 0), need: this.goal, ok: this.today >= this.goal }];
       if (st.lines) parts.push({ k: 'lines', label: '운행 노선', have: this.liveLines, need: st.lines, ok: this.liveLines >= st.lines });
       if (st.cover) parts.push({ k: 'cover', label: '생활권 연결', have: Math.round(this.cov * 100), need: Math.round(st.cover * 100), pct: true, ok: this.cov >= st.cover });
+      const Q = C.QUEST; if (Q && this.stage >= 1) { const have = this.questHave(Q); parts.push({ k: 'quest', label: Q.label, have, need: Q.n, ok: have >= Q.n, quest: true }); }   // the city's own task, from stage 2 on
       return { n: Math.min(this.stage, S.length - 1) + 1, of: S.length, parts, ok: parts.every(p => p.ok), bonus: st.bonus || 0 }; }
     // ---- incidents: something happens, the player picks one of two answers
     addFx(k, f, days, line) { this.fx.push({ k, f, until: this.day + days - 1, line }); this.tune(); }
@@ -890,7 +911,7 @@
         reqs: this.reqs.map(q => ({ id: q.id, from: this.demand.indexOf(q.from), to: this.demand.indexOf(q.to), dist: q.dist, due: q.due, reward: q.reward })), nextStop: this.nextStop, nextLine: this.nextLine, pendingCost: this.pendingCost || 0, repairDue: this.repairDue || 0,
         stops: this.stops.map(s => ({ id: s.id, e: this.edges.indexOf(s.e), m: s.m, lostDay: s.lostDay, use: s.use || 0, useY: s.useY || 0, heat: s.heat || 0 })),
         endless: !!this.endless, lotsV: 3, lots: this._lots || this.blds.filter(d => d.own).map(d => ({ i: d.i, paid: d.own.paid, day: d.own.day, lv: d.own.lv || 0 })),
-        stars: this.stars, stage: this.stage, streakA: this.streakA, loan: this.loan, loanUsed: this.loanUsed, loans: this.loans, diff: this.diff, maxBuses: this.maxBuses, fx: this.fx, incN: this.incN, incT: this.incT, strikeDay: this.strikeDay, depot: this.depot,
+        stars: this.stars, stage: this.stage, streakA: this.streakA, sat: this.sat, crowd: this.crowd, scaleTold: !!this.scaleTold, loan: this.loan, loanUsed: this.loanUsed, loans: this.loans, diff: this.diff, maxBuses: this.maxBuses, fx: this.fx, incN: this.incN, incT: this.incT, strikeDay: this.strikeDay, depot: this.depot,
         grow: this.demand.map((d, i) => d.g > 1 ? [i, Math.round(d.g * 1000) / 1000] : null).filter(Boolean),
         lines: this.lines.map(lineOut),
         buses: this.buses.map(b => ({ line: b.line.id, no: b.no, driver: b.driver, born: b.born || 1, dd: b.dd ? 1 : undefined })) };
@@ -922,7 +943,7 @@
         for (const k of ['seed', 'money', 't', 'day', 'today', 'lost', 'dayIncome', 'dayCost', 'history', 'best', 'xfers', 'led', 'gov', 'hires', 'wage', 'maint', 'promo', 'fare', 'fareReq', 'rs', 'nextStop', 'nextLine', 'pendingCost', 'repairDue', 'reqN', 'reqT', 'reqDone', 'mile']) if (o[k] !== undefined) this[k] = o[k];
         this.led = Object.assign(this.newLedger(), this.led);
         this.setDiff(o.diff || 'normal'); this.loans = o.loans != null ? o.loans : (this.loanUsed ? 1 : 0);
-        for (const [k, d] of [['stars', [0, 0, 0]], ['stage', 0], ['streakA', 0], ['loan', 0], ['loanUsed', false], ['maxBuses', this.buses.length], ['fx', []], ['incN', 0], ['incT', this.t + C.DAY_SEC], ['strikeDay', 0], ['depot', false], ['stamps', []], ['livery', false], ['miniN', 0], ['goodwill', 0], ['miniDone', { lost: 0, full: 0, trip: 0 }]]) this[k] = o[k] !== undefined ? o[k] : d;
+        for (const [k, d] of [['sat', 0.5], ['crowd', 0], ['scaleTold', false], ['stars', [0, 0, 0]], ['stage', 0], ['streakA', 0], ['loan', 0], ['loanUsed', false], ['maxBuses', this.buses.length], ['fx', []], ['incN', 0], ['incT', this.t + C.DAY_SEC], ['strikeDay', 0], ['depot', false], ['stamps', []], ['livery', false], ['miniN', 0], ['goodwill', 0], ['miniDone', { lost: 0, full: 0, trip: 0 }]]) this[k] = o[k] !== undefined ? o[k] : d;
         for (const [i, g] of o.grow || []) if (this.demand[i]) this.demand[i].g = g;
         this.endless = !!o.endless; if (o.lotsV === 3 && !this.all.length) this._lots = o.lots; else for (const q of o.lots || []) { const d = o.lotsV === 3 ? this.all[q.i] : null; if (d && d.buy) d.own = { paid: q.paid, day: q.day, lv: q.lv || 0 }; else this.money += q.paid; }   // older saves counted property differently: refunded
         this.reqs = (o.reqs || []).map(q => Object.assign({}, q, { from: this.demand[q.from], to: this.demand[q.to] })).filter(q => q.from && q.to);
@@ -1062,7 +1083,7 @@
       // money and clock
       const u = dt / C.DAY_SEC, ad = this.promo * u; let run = ad;
       for (const b of this.buses) { const f = b.rest ? this.restF() : 1, one = this.runCost(b.line) * u * f; b.line.cost += one; run += one;
-        const g = u * f * this.D.cost; this.led.fuel += this.fuelOf(b.line, b) * g; this.led.wage += this.wage * g; this.led.maint += this.maint * g; }
+        const g = u * f * this.D.cost * this.scaleF(); this.led.fuel += this.fuelOf(b.line, b) * g; this.led.wage += this.wage * g; this.led.maint += this.maint * g; }
       this.led.promo += ad;
       this.money -= run; this.dayCost += run;
       this.t += dt;
@@ -1073,6 +1094,7 @@
         if (I.ok) { if (this.stage >= C.STAGES.length - 1) { this.state = 'win'; this.events.push({ type: 'win' }); return; }
           this.stage++; this.money += I.bonus; this.dayIncome += I.bonus; this.led.subsidy += I.bonus;
           this.notice(`${I.n}단계 통과 — 시 지원금 ₩${I.bonus / 1e4}만`, 'good'); this.events.push({ type: 'stage', n: I.n, bonus: I.bonus }); } }
+      if (this.D.free && this.money < C.FREE_MONEY / 2) this.money = C.FREE_MONEY;                 // the sandbox never runs dry
       if (this.money < 0 && C.LOAN && this.loans < this.D.rescue) { this.takeLoan(true); this.events.push({ type: 'rescue' }); }
       if (this.money < 0) { this.state = 'lose'; this.events.push({ type: 'lose' }); return; }
       if (this.t >= this.day * C.DAY_SEC) {
@@ -1089,6 +1111,9 @@
           for (const st of this.stops) if (st.lostDay >= 40 && (!worst || st.lostDay > worst.lostDay)) worst = st;
           if (worst) this.notice(`민원 접수: ${worst.names[0] ? worst.names[0] + ' 인근' : '한'} 정류장에서 ${worst.lostDay}명이 버스를 타지 못했습니다`, 'bad');
         } else { g.grade = null; g.subsidy = 0; }
+        if (tot >= 50) { this.crowd = this.boardN ? this.crowdN / this.boardN : 0;                // satisfaction drifts towards how the day went
+          this.sat += (Math.max(0, Math.min(1, g.ratio * (1 - C.SAT.CROWD * this.crowd))) - this.sat) * C.SAT.DRIFT; }
+        this.crowdN = this.boardN = 0;
         this.streakA = g.grade === 'A' ? this.streakA + 1 : 0; if (this.streakA >= C.STARS.STREAK) this.star(2);
         if (this.loan) { const it = Math.round(this.loan * C.LOAN_RATE / 1e3) * 1e3; this.money -= it; this.dayCost += it; this.led.interest += it; }
         if (this.fareReq !== null) {                                  // the city answers the fare request
@@ -1113,6 +1138,7 @@
         this.led = this.newLedger();
         if (this.repairDue) { this.led.maint += this.repairDue; this.pendingCost = this.repairDue; this.repairDue = 0; }
         this.history.push(rec); this.events.push({ type: 'day', rec });
+        if (!this.scaleTold && this.buses.length > C.SCALE.FROM) { this.scaleTold = true; this.notice('버스가 15대를 넘어 대당 운영비가 줄기 시작합니다 (1대마다 −0.5%, 최대 −15%)', 'good'); }
         for (const l of this.lines) { l.last = { pax: l.pax, net: l.income - l.cost }; l.pax = l.income = l.cost = 0; }
         this.day++; if (C.REQ) this.expireRequests(); const g0 = this.growF; this.startDay(); if (C.GROW) { if (this.growF > g0) this.notice(`새 아파트 입주로 승객 수요가 늘었습니다 (입주율 ${Math.round(this.growF * 100)}%)`, 'good'); }
         this.today = 0; this.dayIncome = 0; this.dayCost = this.pendingCost || 0; this.pendingCost = 0; this.lost = 0;
@@ -1177,6 +1203,7 @@
           const g = q[0], take = Math.min(g.n, b.cap - b.load);
           g.n -= take; if (!g.n) q.shift();
           here.waiting -= take; b.load += take; here.use = (here.use || 0) + take;
+          this.boardN += take; if (b.load > b.cap * C.SAT.FULL) this.crowdN += take;                // riders who had to squeeze in
           if (g.fin !== undefined) b.xfer.push({ at: dest, fin: g.fin, n: take }); else b.pax.set(dest, (b.pax.get(dest) || 0) + take);
           L.pax += take; b.driver.pax += take; b.driver.today += take;
           const f = take * this.fare * T.fare * (g.free ? C.XFER_FARE : 1);

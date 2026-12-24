@@ -230,37 +230,47 @@ const won = n => n >= 1e8 ? (n / 1e8).toFixed(2) + '억' : Math.round(n / 1e4).t
 
 // ---------------------------------------------------------------- cities: a small town first, Seoul after it is cleared
 const CITIES = {
-  gyeongju: { name: '경주', tag: '1단계 · 지방 소도시', base: 'cities/gyeongju/', start: [129.2105, 35.8420], goal: 1700, money: 3000000,
-              gov: '경주시', types: ['blue'], levers: false, tune: { BUS_SPEED: 140, STAGE_K: 0.8 }, gates: [], intro: '터미널·시장·관광지를 이어 보세요.' },
-  jeonju:   { name: '전주', tag: '2단계 · 지방 도시', base: 'cities/jeonju/', start: [127.1480, 35.8190], goal: 1800, money: 3500000,
+  gyeongju: { name: '경주', quest: { k: 'link', n: 3, label: '관광지 연결', names: ['황리단길', '대릉원', '첨성대', '동궁과 월지', '국립경주박물관', '월정교'], tip: '황리단길·대릉원·첨성대·동궁과 월지·박물관·월정교 중 세 곳을 한 노선으로 이으세요.' },
+              tag: '1단계 · 지방 소도시', base: 'cities/gyeongju/', start: [129.2105, 35.8420], goal: 1700, money: 3000000,
+              gov: '경주시', types: ['blue'], levers: false, tune: { BUS_SPEED: 140, STAGE_K: 0.7 }, gates: [], intro: '터미널·시장·관광지를 이어 보세요.' },
+  jeonju:   { name: '전주', quest: { k: 'link', n: 3, label: '명소 연결', names: ['전주한옥마을', '경기전·전동성당', '남부시장', '객사길·영화의거리', '덕진공원'], tip: '한옥마을·경기전·남부시장·객사길·덕진공원 중 세 곳을 한 노선으로 이으세요.' },
+              tag: '2단계 · 지방 도시', base: 'cities/jeonju/', start: [127.1480, 35.8190], goal: 1800, money: 3500000,
               gov: '전주시', types: ['blue'], levers: false, needs: 'gyeongju', tune: { BUS_SPEED: 150 }, gates: [],
               intro: '한옥마을·시장·대학·터미널이 흩어져 있습니다. 경주보다 넓으니 노선을 둘 이상으로 나눠 보세요.' },
-  sejong:   { name: '세종', tag: '3단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 2000, money: 4000000,
+  sejong:   { name: '세종', quest: { k: 'hub', n: 350, name: '정부세종청사', label: '청사 이용객', tip: '정부세종청사 옆 정류장에서 하루 350명이 타고 내려야 합니다.' },
+              tag: '3단계 · 신도시', base: 'cities/sejong/', start: [127.2620, 36.5020], goal: 2000, money: 4000000,
               gov: '세종시', types: ['blue', 'green'], levers: false, needs: 'jeonju', tune: { BUS_SPEED: 185 }, gates: [],
               intro: '넓은 계획도시입니다. 도로가 뻥 뚫려 버스가 빠르고, 초록 지선버스가 열립니다.' },
-  jeju:     { name: '제주', tag: '4단계 · 관광 도시', base: 'cities/jeju/', start: [126.5200, 33.5050], goal: 1600, money: 4500000,
+  jeju:     { name: '제주', quest: { k: 'hub', n: 350, name: '제주국제공항', label: '공항 이용객', tip: '제주국제공항 옆 정류장에서 하루 350명이 타고 내려야 합니다.' },
+              tag: '4단계 · 관광 도시', base: 'cities/jeju/', start: [126.5200, 33.5050], goal: 1600, money: 4500000,
               gov: '제주시', types: ['blue', 'green', 'red'], levers: false, needs: 'sejong', tune: { BUS_SPEED: 200 },
               gates: [['평화로 · 서귀포 방면', 126.4620, 33.4740], ['애월·한림 방면', 126.4580, 33.4870], ['조천·성산 방면', 126.5570, 33.5170], ['5·16도로 · 서귀포 방면', 126.5450, 33.4730]],
               intro: '공항과 관광지가 수요의 중심입니다. 공항·동문시장·시청·노형을 잇고, 빨강 급행으로 서귀포 방면 관문을 연결해 보세요.' },
-  dongtan:  { name: '동탄', tag: '5단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2500, money: 6000000,
+  dongtan:  { name: '동탄', quest: { k: 'hub', n: 400, name: '동탄역', label: '동탄역 이용', tip: '동탄역 옆 정류장에서 하루 400명이 타고 내려야 합니다.' },
+              tag: '5단계 · 수도권 신도시', base: 'cities/dongtan/', start: [127.0840, 37.2050], goal: 2500, money: 6000000,
               gov: '화성시', types: ['blue', 'green', 'red', 'tram'], levers: false, needs: 'jeju', tune: { BUS_SPEED: 188, STAGE_K: 1.2 },
               gates: [['기흥IC · 서울 강남 방면', 127.1025, 37.2225, 2], ['동탄원천로 · 수원 영통 방면', 127.0502, 37.2288, 0, 15], ['효행로 · 병점역 방면', 127.0415, 37.2128, 0, 19], ['동부대로 · 오산 방면', 127.0812, 37.1566, 0, 15], ['용구대로 · 용인 기흥 방면', 127.1180, 37.2287, 0, 20]],
               intro: '서울·수원으로 출퇴근하는 도시입니다. 빨강 광역버스가 열립니다. 지도 가장자리 ■ 관문과 동탄역·삼성을 이어 보세요.' },
-  geomdan:  { name: '검단', tag: '6단계 · 자라는 신도시', base: 'cities/geomdan/', start: [126.7000, 37.5960], goal: 2300, money: 6000000,
+  geomdan:  { name: '검단', quest: { k: 'type', n: 2, type: 'green', label: '지선 노선', tip: '새로 입주하는 동네를 잇는 초록 지선 노선 2개를 운행하세요.' },
+              tag: '6단계 · 자라는 신도시', base: 'cities/geomdan/', start: [126.7000, 37.5960], goal: 2300, money: 6000000,
               gov: '인천 서구', types: ['blue', 'green', 'red'], levers: false, needs: 'dongtan', tune: { BUS_SPEED: 188, GROW: [0.6, 0.1, 1.3] },
               gates: [['서울 강서 방면', 126.7440, 37.5680], ['김포 방면', 126.7000, 37.6290], ['청라·서구청 방면', 126.6700, 37.5610], ['검단산단·강화 방면', 126.6410, 37.6000], ['계양·부평 방면', 126.7300, 37.5610]],
               intro: '아직 입주 중인 도시입니다. 첫날 승객은 적지만 매일 10%씩 늘어납니다. 미리 깔아 두세요.' },
-  songdo:   { name: '송도', tag: '7단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2800, money: 5000000,
+  songdo:   { name: '송도', quest: { k: 'gate', n: 250, label: '관문 이용객', tip: '빨강 광역버스로 지도 가장자리 ■ 관문에서 하루 250명을 실어 나르세요.' },
+              tag: '7단계 · 국제도시', base: 'cities/songdo/', start: [126.6430, 37.3890], goal: 2800, money: 5000000,
               gov: '인천 연수구', types: ['blue', 'green', 'red', 'tram'], levers: true, needs: 'geomdan', tune: { BUS_SPEED: 150, GROW: [0.7, 0, 0.7] },
               gates: [['구월·인천시청 방면', 126.6990, 37.4150], ['주안·인하대 방면', 126.6700, 37.4195], ['서울 강남 방면', 126.6990, 37.3950], ['인천공항 방면', 126.6200, 37.4120, 1]],
               intro: '바다를 메운 격자 도시입니다. 임금·예산·요금 조절이 열립니다.' },
-  busan:    { name: '부산', tag: '8단계 · 항구 대도시', base: 'cities/busan/', start: [129.0500, 35.1380], goal: 2500, money: 5000000,
+  busan:    { name: '부산', quest: { k: 'type', n: 2, type: 'green', label: '지선 노선', tip: '산비탈 동네를 잇는 초록 지선 노선 2개를 운행하세요.' },
+              tag: '8단계 · 항구 대도시', base: 'cities/busan/', start: [129.0500, 35.1380], goal: 2500, money: 5000000,
               gov: '부산시', types: ['blue', 'green', 'red', 'tram'], levers: true, needs: 'songdo', tune: { BUS_SPEED: 200, STAGE_K: 0.6 },
               gates: [['수영·해운대 방면', 129.0830, 35.1650], ['동래·노포 방면', 129.0780, 35.1840], ['사상·김해공항 방면', 129.0170, 35.1550], ['사하·하단 방면', 129.0170, 35.1000], ['영도 방면', 129.0450, 35.0920]],
               intro: '산과 바다 사이로 길게 뻗은 도시입니다. 남포동~부산역~서면을 잇는 한 축에 수요가 몰립니다. 산비탈 동네는 지선으로 이어 보세요.' },
-  junggu:   { name: '서울 중구', tag: '9단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 3000, money: 3000000,
+  junggu:   { name: '서울 중구', quest: { k: 'hub', n: 500, name: '서울역', label: '서울역 이용', tip: '서울역 옆 정류장에서 하루 500명이 타고 내려야 합니다.' },
+              tag: '9단계 · 서울 도심', base: '', start: [126.9790, 37.5625], goal: 3000, money: 3000000,
               gov: '서울시', types: ['blue', 'green', 'red', 'tram'], levers: true, gates: BusSim.C.GATES, needs: 'busan', tune: { STAGE_K: 1.4 }, intro: '서울 한복판입니다. 좁은 도심에서 하루 3,000명에 도전하세요.' },
-  gangnam:  { name: '서울 강남', tag: '10단계 · 최종 무대', base: 'cities/gangnam/', start: [127.0360, 37.5010], goal: 3300, money: 4000000,
+  gangnam:  { name: '서울 강남', quest: { k: 'gate', n: 300, label: '관문 이용객', tip: '빨강 광역버스로 지도 가장자리 ■ 관문에서 하루 300명을 실어 나르세요.' },
+              tag: '10단계 · 최종 무대', base: 'cities/gangnam/', start: [127.0360, 37.5010], goal: 3300, money: 4000000,
               gov: '서울시', types: ['blue', 'green', 'red', 'tram'], levers: true, needs: 'junggu', tune: { BUS_SPEED: 170, STAGE_K: 0.5 },
               gates: [['경부고속도로 · 수도권 남부 방면', 127.0220, 37.4790, 1], ['잠실·송파 방면', 127.0880, 37.5120], ['한남대교 · 강북 방면', 127.0180, 37.5280], ['사당·서초 방면', 127.0110, 37.4900], ['성남·분당 방면', 127.0750, 37.4790]],
               intro: '넓은 격자 도로에 업무 수요가 압도적입니다. 테헤란로와 강남대로를 축으로, 출근 시간의 큰 파도를 받아내세요.' },
@@ -269,14 +279,14 @@ const QS = new URLSearchParams(location.search), store = { get(k, d) { try { ret
 const cleared = store.get('cleared', []);
 const STARS = store.get('stars', {}), RECS = store.get('records', {});
 let DIFF = store.get('diff', 'normal'); if (!BusSim.C.DIFF[DIFF]) DIFF = 'normal';
-const SKEY = (k = CITY) => k + (DIFF === 'normal' ? '' : '@' + DIFF), DCOL = { easy: '#8fd694', normal: '#f4d840', hard: '#ff7a3c' };   // stars and records are kept per difficulty
+const SKEY = (k = CITY) => k + (DIFF === 'normal' ? '' : '@' + DIFF), DCOL = { easy: '#8fd694', normal: '#f4d840', hard: '#ff7a3c', free: '#9fd0ff' };   // stars and records are kept per difficulty
 const starStr = a => [0, 1, 2].map(i => a && a[i] ? '★' : '☆').join('');
 const BONUS_PER_STAR = 300000, startBonus = () => Math.min(3000000, BONUS_PER_STAR * Object.keys(CITIES).filter(k => k !== CITY).reduce((s, k) => s + [0, 1, 2].filter(i => ['', '@easy', '@hard'].some(x => STARS[k + x] && STARS[k + x][i])).length, 0));
 const LOCK = QS.has('lock');   // every city is open by default; add ?lock to play the stages in order
 const open_ = k => !LOCK || !CITIES[k].needs || cleared.includes(CITIES[k].needs);
 let CITY = [QS.get('city'), store.get('city', null), 'gyeongju'].find(k => CITIES[k] && open_(k));
 const CONF = CITIES[CITY];
-Object.assign(BusSim.C, { GOAL: CONF.goal, START_MONEY: CONF.money, GATES: CONF.gates }, CONF.tune || {});
+Object.assign(BusSim.C, { GOAL: CONF.goal, START_MONEY: CONF.money, GATES: CONF.gates, QUEST: QS.has('noquest') ? null : CONF.quest || null }, CONF.tune || {});
 document.title = CONF.name + ' 버스 타이쿤';
 $('bootSub').textContent = CONF.name + ' — ' + CONF.tag;
 for (const [k, c] of Object.entries(CITIES)) { const b = document.createElement('button'); b.type = 'button'; b.className = k === CITY ? 'on' : ''; b.disabled = !open_(k);
@@ -287,7 +297,7 @@ function diffUI() {
   for (const e of document.querySelectorAll('.cst')) { e.style.color = DCOL[DIFF]; e.textContent = starStr(STARS[SKEY(e.dataset.k)]); }
   for (const b of $('diffRow').children) b.className = b.dataset.k === DIFF ? 'on' : '';
   const D = BusSim.C.DIFF[DIFF], pc = f => (f > 1 ? '+' : '−') + Math.round(Math.abs(f - 1) * 100) + '%';
-  $('diffMsg').textContent = DIFF === 'normal' ? '기본 규칙 · 긴급 대출 1번' : `자금 ${pc(D.money)} · 목표 ${pc(D.goal)} · 운영비 ${pc(D.cost)} · ` + (D.rescue ? `긴급 대출 ${D.rescue}번 · 과징금 없음` : '긴급 대출 없음 · 과징금 2배');
+  $('diffMsg').textContent = D.free ? '목표·파산·돌발 사건 없이 노선만 그립니다 · 자금 무제한 · ★ 없음' : DIFF === 'normal' ? '기본 규칙 · 긴급 대출 1번' : `자금 ${pc(D.money)} · 목표 ${pc(D.goal)} · 운영비 ${pc(D.cost)} · ` + (D.rescue ? `긴급 대출 ${D.rescue}번 · 과징금 없음` : '긴급 대출 없음 · 과징금 2배');
 }
 for (const [k, D] of Object.entries(BusSim.C.DIFF)) { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = D.name;
   b.onclick = () => { DIFF = k; store.set('diff', k); diffUI(); }; $('diffRow').appendChild(b); }
@@ -317,6 +327,7 @@ function begin(resumed) {
   if (HOME) { cam.z = HOME.z; lookAt(HOME.x, HOME.y); } document.body.classList.remove('boot');
   started = true; setMode(null);
   if (resumed) toast(`<b>${sir()}</b>, 다시 오셨군요.<br>${CONF.name} ${sim.day}일차 · 자금 ₩${won(sim.money)}에서 이어갑니다.<br>버스는 종점에서 다시 출발합니다.`, 5000);
+  else if (sim.D.free) toast(`<b>${sir()}</b>, ${CONF.name} 자유 모드입니다.<br>목표도 파산도 없습니다. 마음껏 노선을 그려 보세요.`, 6000);
   else toast(`<b>${sir()}</b>, ${CONF.name} 취임을 축하드립니다!<br>시작 자금 ₩${won(sim.money)}으로 시작합니다. 1단계 목표는 하루 승객 ${sim.goal.toLocaleString()}명, 모두 ${sim.C.STAGES.length}단계입니다.<br>${CONF.intro}` + (startBonus() ? `<br><small>다른 도시에서 모은 ★ 덕분에 진출 지원금 +₩${won(startBonus())}</small>` : ''), 7000);
 }
 function saveGame() { if (started && sim && sim.state === 'play' && (sim.stops.length || sim.day > 1)) store.set(SAVE, { boss, at: Date.now(), sim: sim.save() }); }
@@ -327,7 +338,7 @@ $('nameForm').onsubmit = e => { e.preventDefault();
   boss = $('nameIn').value.trim().slice(0, 8); if (!boss) return;
   dropSave();
   if (!QS.has('seed')) { sim.seed = Math.floor(Math.random() * 1e9); sim.startDay(); }
-  sim.setDiff(DIFF, true); sim.money += startBonus();   // a different run of weather and festivals every game
+  sim.setDiff(DIFF, true); if (!sim.D.free) sim.money += startBonus();   // a different run of weather and festivals every game
   begin(false);
 };
 $('resumeB').onclick = () => {
@@ -1210,25 +1221,6 @@ const WX = { p: [], kind: '' };
 // ---------------------------------------------------------------- life in the sky and on the water (decoration only, no rules)
 const h1 = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 let WATER = null, WMASK = null;
-const wrecked = new Map();   // building -> when the monster flattened it (only a picture: it is rebuilt overnight)
-function wreckMask(d) {      // the building's own outline, repainted as a charred ruin
-  if (d._w !== undefined) return d._w; const m = lotMask(d); if (!m) return d._w = null;
-  const c = document.createElement('canvas'); c.width = m.c.width; c.height = m.c.height; const g = c.getContext('2d'); g.drawImage(m.c, 0, 0);
-  const im = g.getImageData(0, 0, c.width, c.height), q = im.data, P = [[30, 28, 32], [46, 42, 44], [70, 64, 62], [96, 88, 82]];
-  for (let j = 0; j < c.height; j++) for (let i = 0; i < c.width; i++) { const k = (j * c.width + i) * 4; if (!q[k + 3]) continue; const n = h1(i * 5.3 + j * 9.7 + d.i), low = j / c.height;
-    if (n > 0.93 - low * 0.05 && low < 0.8) { q[k + 3] = 0; continue; }                                  // holes in the shell
-    const col = P[n < 0.35 ? 0 : n < 0.7 ? 1 : n < 0.9 || low < 0.6 ? 2 : 3]; q[k] = col[0]; q[k + 1] = col[1]; q[k + 2] = col[2]; }
-  g.putImageData(im, 0, 0); return d._w = { c, m };
-}
-function drawWrecks(vis, now) {
-  for (const [d, t0] of wrecked) { if (!vis(d.x, d.y, 400)) continue; const w = wreckMask(d); if (!w) continue; const m = w.m, age = now - t0;
-    ctx.imageSmoothingEnabled = false; ctx.globalAlpha = Math.min(1, age / 0.4); ctx.drawImage(w.c, m.x, m.y, m.w, m.h);
-    if (age < 1.6) { ctx.fillStyle = '#d6cdb6'; for (let i = 0; i < 10; i++) { const a = h1(d.i + i) * 6.28, r = age * (40 + 50 * h1(d.i * 3 + i)); ctx.globalAlpha = 0.8 * (1 - age / 1.6); ctx.fillRect(Math.round(m.cx + Math.cos(a) * r - 7), Math.round(d.y - 6 + Math.sin(a) * r * 0.4 - age * 18), 14, 10); } }
-    ctx.globalAlpha = 1;
-    for (let i = 0; i < 3; i++) if (Math.floor(now * 6 + i * 2.3 + d.i) % 3 === 0) { ctx.fillStyle = i ? '#ff8a1e' : '#ffd34a'; ctx.fillRect(Math.round(m.cx + (h1(d.i * 7 + i) - 0.5) * m.w * 0.7), Math.round(d.y - 4 - h1(d.i + i * 5) * Math.min(40, m.h * 0.5)), 4, 4); }   // embers
-    if (age < 40) for (let i = 0; i < 4; i++) { const u = (now * 0.25 + i / 4 + h1(d.i)) % 1; ctx.globalAlpha = 0.45 * (1 - u) * Math.min(1, (40 - age) / 8); ctx.fillStyle = '#5a5a62'; const r = 8 + u * 14; ctx.fillRect(Math.round(m.cx + u * 30 + Math.sin(u * 6 + i) * 8 - r / 2), Math.round(m.top + m.h * 0.3 - u * 110), Math.round(r), Math.round(r * 0.8)); }
-    ctx.globalAlpha = 1; }
-}
 function makeWater() {   // glint points: blue pixels of the coarse tiles that are not buildings
   WATER = []; const L = proj.tiles.levels[2], T = proj.tiles.tile; WMASK = { w: L.w, h: L.h, s: L.scale, a: new Uint8Array(L.w * L.h), n: 0, ready: 0 };
   for (let ty = 0; ty < L.ny; ty++) for (let tx = 0; tx < L.nx; tx++) { const im = new Image();
@@ -1277,7 +1269,6 @@ function drawSky(vis, px) {
   // festival balloons
   if (sim.fest && day > 0.2 && vis(sim.fest.x, sim.fest.y, 500)) { for (let k = 0; k < 14; k++) { const u = (now * 0.12 + h1(k + 3)) % 1, x = sim.fest.x + (h1(k * 3 + 1) - 0.5) * 220 + Math.sin(now + k) * 10 + u * 60, y = sim.fest.y - u * 420;
       ctx.globalAlpha = 1 - u * u; ctx.fillStyle = ['#ff3b30', '#f4d840', '#3474c8', '#ff7ad1', '#7ec454'][k % 5]; ctx.fillRect(x - 5, y - 7, 10, 12); ctx.fillStyle = '#15151c'; ctx.fillRect(x - 1, y + 5, 2, 8); } ctx.globalAlpha = 1; }
-  drawWrecks(vis, now);
   drawFireworks(window._lifeDt || 0, now, N.dark);
   // clouds: pixel puffs, lit from above, with their shadows on the ground
   const nC = { clear: 15, cloud: 26, heat: 4, rain: 22, snow: 20 }[wx] || 0, grey = wx === 'rain' || wx === 'snow', CL = cloudSprites();
@@ -1303,7 +1294,7 @@ function drawSky(vis, px) {
         if (N.dark > 0.3) { ctx.globalAlpha = N.dark * 0.4; ctx.drawImage(SHIP.s, -w / 2, -h / 2, w, h); }
         ctx.restore(); ctx.globalAlpha = 1; } } }
   // airliners at three heights: the high ones are small, slow across the screen and cast a faint shadow far away
-  if (sprites()) for (const [P, T, k, sh, off] of [[75, 24, 1.15, 0.2, 0], [58, 40, 0.7, 0.12, 21], [90, 62, 0.4, 0.06, 9]]) { const t = now + off, c = Math.floor(t / P), u = (t % P) / T; if (u >= 1) continue;
+  if (sprites()) for (const [P, T, k, sh, off] of (CITY === 'jeju' ? [[34, 22, 1.25, 0.24, 0], [47, 34, 0.8, 0.14, 13], [90, 62, 0.4, 0.06, 9]] : [[75, 24, 1.15, 0.2, 0], [58, 40, 0.7, 0.12, 21], [90, 62, 0.4, 0.06, 9]])) { const t = now + off, c = Math.floor(t / P), u = (t % P) / T; if (u >= 1) continue;
     const dir = h1(c * 5 + 2 + k) < 0.5 ? 1 : -1, x = dir > 0 ? -900 + u * (Wd + 1800) : Wd + 900 - u * (Wd + 1800), y = (0.3 + 0.45 * h1(c * 9 + 4 + k)) * Hd - (u - 0.5) * 500;
     if (!vis(x, y, 1700)) continue;
     const A = sprites().air, put = (img, ox, oy, a) => { ctx.globalAlpha = a; ctx.save(); ctx.translate(Math.round(x + ox), Math.round(y + oy)); if (dir < 0) ctx.scale(-1, 1); ctx.drawImage(img, -A.w * k / 2, -A.h * k / 2, A.w * k, A.h * k); ctx.restore(); };
@@ -1458,7 +1449,7 @@ function hud() {
   const C = sim.C, h = sim.hour;
   $('money').textContent = '₩' + won(sim.money);
   $('money').style.color = sim.money < Math.max(sim.dailyRun(), sim.runCost()) ? '#ff6b5e' : '#fff';
-  $('pax').textContent = sim.today.toLocaleString() + ' / ' + sim.goal.toLocaleString(); $('pax').style.fontSize = $('pax').textContent.length > 12 ? '11.5px' : ''; $('paxL').textContent = `${Math.min(sim.stage, C.STAGES.length - 1) + 1}/${C.STAGES.length}단계 ` + starStr(sim.stars);
+  $('pax').textContent = sim.D.free ? sim.today.toLocaleString() + '명' : sim.today.toLocaleString() + ' / ' + sim.goal.toLocaleString(); $('pax').style.fontSize = $('pax').textContent.length > 12 ? '11.5px' : ''; $('paxL').textContent = sim.D.free ? '자유 모드' : `${Math.min(sim.stage, C.STAGES.length - 1) + 1}/${C.STAGES.length}단계 ` + starStr(sim.stars);
   $('dayn').textContent = sim.day + '일차 ' + (window.SEASON ? SEASON.icon : '') + sim.C.WEATHER[sim.weather][1] + (sim.fest ? '🎪' : '');
   $('clock').textContent = String(Math.floor(h)).padStart(2, '0') + ':' + String(Math.floor(h % 1 * 6) * 10).padStart(2, '0');
   for (const ev of sim.events.splice(0)) {
@@ -1467,12 +1458,12 @@ function hud() {
     if (ev.type === 'star') { { const K = SKEY(); STARS[K] = [0, 1, 2].map(i => (STARS[K] && STARS[K][i]) || sim.stars[i] ? 1 : 0); } store.set('stars', STARS);
       toast(`⭐ <b>별 획득! ${starStr(sim.stars)}</b><br>${['하루 승객 ' + C.GOAL.toLocaleString() + '명 달성', '회사 가치 ₩' + won(sim.worthGoal) + ' 달성', '서비스 평가 A등급 ' + C.STARS.STREAK + '일 연속'][ev.n]}<br><small>별은 다음 도시의 진출 지원금이 됩니다 (★ 하나에 ₩${won(BONUS_PER_STAR)})</small>`, 5500); }
     if (ev.type === 'stage') { const I = sim.stageInfo(); saveGame();
-      toast(`🚩 <b>${ev.n}단계 통과!</b> 시 지원금 ₩${won(ev.bonus)}<br><b>${I.n}단계 목표</b>: ${I.parts.map(p => `${p.label} ${p.need.toLocaleString()}${p.pct ? '%' : p.k === 'pax' ? '명' : '개'}`).join(' · ')}<br><small>회사 정보 › 요약에서 진행 상황을 봅니다</small>`, 8000); }
+      toast(`🚩 <b>${ev.n}단계 통과!</b> 시 지원금 ₩${won(ev.bonus)}<br><b>${I.n}단계 목표</b>: ${I.parts.map(p => `${p.label} ${p.need.toLocaleString()}${p.pct ? '%' : p.k === 'pax' ? '명' : p.quest ? '' : '개'}`).join(' · ')}${C.QUEST && ev.n === 1 ? `<br>🎯 <b>${CONF.name} 과제</b>: ${C.QUEST.tip}` : ''}<br><small>회사 정보 › 요약에서 진행 상황을 봅니다</small>`, C.QUEST && ev.n === 1 ? 12000 : 8000); }
     if (ev.type === 'rescue') toast(`🏦 <b>긴급 대출</b><br>자금이 바닥나 은행이 ₩${won(C.LOAN)}을 빌려주었습니다.<br>하루 이자 ${C.LOAN_RATE * 100}% · 한 번 더 바닥나면 ${sim.loans < sim.D.rescue ? '한 번 더 빌려줍니다' : '파산입니다'}.<br><small>회사 정보 › 자금에서 갚을 수 있습니다</small>`, 7000);
     if (ev.type === 'incident') showIncident(ev.inc);
     if (ev.type === 'reqFail') toast(`⌛ 주민 요청 기한 만료<br>${esc(ev.q.to.name)} 연결이 이루어지지 않았습니다`, 4000);
     if (ev.type === 'mile') toast(`🏅 <b>하루 승객 ${ev.n.toLocaleString()}명 돌파!</b><br>시 장려금 <b style="color:#7ec454">+₩${won(ev.bonus)}</b> · 다음 목표 ${ev.next.toLocaleString()}명`, 4500);
-    if (ev.type === 'day') { wrecked.clear(); const r = ev.rec, net = r.income - r.cost; saveGame();
+    if (ev.type === 'day') { const r = ev.rec, net = r.income - r.cost; saveGame();
       if (window.daySummary && sim.state === 'play' && store.get('dayWin', true)) daySummary(r); else toast(`<b>${sir()}, ${r.day}일차 결산입니다</b><br>승객 ${r.pax.toLocaleString()}명 · 놓친 승객 ${r.lost.toLocaleString()}명<br>수입 ₩${won(r.income)} − 지출 ₩${won(r.cost)} = <b style="color:${net >= 0 ? '#7ec454' : '#ff6b5e'}">${net >= 0 ? '+' : '−'}₩${won(Math.abs(net))}</b>` + (r.grade ? `<br>시 평가 ${r.grade}등급 · ${!r.subsidy ? '지원금 없음' : r.subsidy > 0 ? '지원금 +₩' + won(r.subsidy) : '과징금 −₩' + won(-r.subsidy)}` : '') + `<br>오늘 ${C.WEATHER[sim.weather][1]} ${C.WEATHER[sim.weather][0]}${sim.fest ? ' · 🎪 ' + sim.fest.name + ' 축제' : ''} · 내일 ${C.WEATHER[sim.forecast][1]}${sim.festNext ? ' 🎪 ' + sim.festNext.name : ''}` + (C.GROW && C.GROW[1] ? `<br>🏗 입주율 ${Math.round(sim.growF * 100)}%` : ''), 5000); }
     if (ev.type === 'win' || ev.type === 'lose') {
       dropSave();
@@ -1693,6 +1684,7 @@ function infoHTML(tab) {
     const goalRow = (i, label, f, val) => `<div class="hb"><span class="hl" style="color:${sim.stars[i] ? '#f4d840' : '#fff'}">${sim.stars[i] ? '★' : '☆'} ${label}</span><span class="ht"><i style="width:${Math.min(100, f * 100)}%;background:${sim.stars[i] ? '#f4d840' : '#338ced'}"></i></span><span class="hv">${val}</span></div>`;
     const SI = sim.stageInfo(), stageRow = p => `<div class="hb"><span class="hl" style="color:${p.ok ? '#7bd88f' : '#fff'}">${p.ok ? '✔' : '·'} ${p.label}</span><span class="ht"><i style="width:${Math.min(100, p.have / p.need * 100)}%;background:${p.ok ? '#7bd88f' : '#338ced'}"></i></span><span class="hv">${p.have.toLocaleString()}/${p.need.toLocaleString()}${p.pct ? '%' : ''}</span></div>`;
     const goals = `<h2>클리어 조건 <span class="dim">· ${SI.n}/${SI.of}단계${SI.bonus ? ' · 통과하면 지원금 ₩' + won(SI.bonus) : ' · 마지막 단계'}</span></h2><div class="card">${SI.parts.map(stageRow).join('')}
+      ${C.QUEST ? `<div class="dim" style="margin-top:4px">🎯 ${CONF.name} 과제${sim.stage >= 1 ? '' : ' (2단계부터)'}: ${C.QUEST.tip}</div>` : ''}
       <div class="dim" style="margin-top:4px">생활권 연결 = 버스가 다니는 정류장 300m 안에 있는 집·일터의 비율</div></div>
       <h2>별 <span class="dim">· ★ 하나마다 다음 도시 지원금 +₩${won(BONUS_PER_STAR)}</span></h2><div class="card">
       ${goalRow(0, '하루 승객', Math.max(sim.best, tot) / C.GOAL, C.GOAL.toLocaleString() + '명')}${goalRow(1, '회사 가치', sim.worth / sim.worthGoal, W_(sim.worthGoal))}${goalRow(2, 'A등급 연속', sim.streakA / C.STARS.STREAK, sim.streakA + '/' + C.STARS.STREAK + '일')}
@@ -1786,6 +1778,11 @@ function infoHTML(tab) {
   return `<div class="card hero"><div class="grade" style="background:${g.grade ? RAMP[g.grade] : '#15151c'};color:${g.grade === 'A' ? '#15151c' : '#fff'}">${g.grade || '–'}</div>
       <div><div class="dim">어제 ${CONF.gov} 서비스 평가</div><div class="big">${g.grade ? Math.round(g.ratio * 100) + '%' : '평가 전'}<small>${g.grade ? ' 수송률' : ''}</small></div>
       <div>${!g.grade ? '<span class="dim">하루 승객 50명 이상이면 자정에 평가</span>' : !g.subsidy ? '<span class="dim">– 정산 없음</span>' : g.subsidy > 0 ? `<span class="pos">▲ 지원금 ₩${won(g.subsidy)}</span>` : `<span class="neg">▼ 과징금 ₩${won(-g.subsidy)}</span>`}</div></div></div>
+    <h2>승객 만족도 <span class="dim">· 수송률과 혼잡으로 매일 조금씩 움직입니다</span></h2><div class="card">
+      ${scale(0, 1, sim.sat, { ticks: [[0.5]], labels: [[0, '불만'], [0.5, '보통'], [1, '만족']] })}
+      <div class="row" style="margin-top:6px"><span class="dim">어제 혼잡한 버스에 탄 승객</span><b>${Math.round(sim.crowd * 100)}%</b></div>
+      <div class="row"><span class="dim">만족도가 수요에 주는 영향</span><b class="${sim.satF >= 1 ? 'pos' : 'neg'}">${sim.satF >= 1 ? '+' : ''}${(Math.round((sim.satF - 1) * 1000) / 10).toFixed(1)}%</b></div>
+      <div class="dim" style="margin-top:4px">버스가 정원의 90%를 넘겨 다니면 만족도가 떨어집니다. 버스를 늘리거나 2층버스로 바꿔 보세요.</div></div>
     <h2>수송률과 등급 <span class="dim">· 탄 승객 ÷ 전체 승객</span></h2><div class="card">
       ${scale(0, 1, now === null ? (g.grade ? g.ratio : 0) : now, { zones: gz, ghost: g.grade && now !== null ? g.ratio : undefined, labels: [[0, '0%'], [0.35, '35'], [0.55, '55'], [0.75, '75'], [1, '100%']] })}
       <div class="legend"><span><i class="mk inl"></i> 오늘 지금까지 ${now === null ? '–' : Math.round(now * 100) + '%'}</span>${g.grade ? `<span><i class="mk ghost inl"></i> 어제 ${Math.round(g.ratio * 100)}%</span>` : ''}<span class="dim">구간을 탭하면 정산 기준</span></div>
@@ -1954,5 +1951,6 @@ function frame(t) {
 <script src="extra.js"></script>
 <script src="mini.js"></script>
 <script src="ui.js"></script>
+<script src="more.js"></script>
 </body>
 </html>

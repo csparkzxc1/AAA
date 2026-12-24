@@ -74,7 +74,7 @@ const SFX = {
   win: () => [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, 0.2, { at: i * 0.13, vol: 0.1 })),
   lose: () => [392, 370, 330, 262].forEach((f, i) => tone(f, 0.3, { at: i * 0.22, type: 'triangle', vol: 0.12 })),
 };
-function sndAmbient() {   // birds by day, crickets at night, a steady hiss while it rains
+function sndAmbient() {   // a breeze by day, crickets at night, a steady hiss while it rains
   if (!SND.ctx || !started) return; const now = SND.ctx.currentTime, wet = sim.weather === 'rain', dark = nightOf(sim.hour).dark > 0.5;
   const want = SND.on && wet && !document.hidden;
   if (want && !SND.rain) SND.rain = hiss(2, 0.035, { loop: true, f: 2200 });
@@ -82,7 +82,7 @@ function sndAmbient() {   // birds by day, crickets at night, a steady hiss whil
   if (!SND.on || now < SND.nextAmb || window.PAUSED) return;
   SND.nextAmb = now + 3 + Math.random() * 6;
   if (dark) { for (let i = 0; i < 5; i++) tone(4300, 0.035, { type: 'sine', vol: 0.012, at: i * 0.07 }); }
-  else if (sim.weather === 'clear' || sim.weather === 'cloud') { const f = 2400 + Math.random() * 900; for (let i = 0; i < 2 + (Math.random() * 3 | 0); i++) tone(f, 0.07, { type: 'sine', vol: 0.016, at: i * 0.13, to: f * 1.35 }); }
+  else if (sim.weather === 'clear' || sim.weather === 'cloud') hiss(1.4, 0.01, { f: 700 });   // a breath of wind (the birds left with the flocks)
 }
 addEventListener('pointerdown', e => { sndInit(); if (e.target.closest && e.target.closest('button')) SFX.tap(); }, true);
 document.addEventListener('visibilitychange', () => { if (SND.ctx) document.hidden ? SND.ctx.suspend() : (SND.on && SND.ctx.resume()); });

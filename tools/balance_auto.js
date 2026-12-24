@@ -51,6 +51,6 @@ const PER = +process.env.PER || 5, NB = +process.env.NB || 2;
 play('good player: best line, expand', s => { s.plan = plan(s, 5, PER); mk(s, s.plan.shift(), NB); }, s => {
   const last = s.history[s.history.length - 1], bad = last && last.grade === 'D' && s.day > 2, keep = Math.max(300000, s.buses.length * 70000);
   if (bad && s.plan.length) return reinvest(keep + 400000)(s);                                   // fix the service before growing
-  if (s.plan.length && s.money > PER * C.STOP_COST + NB * C.BUS_COST + 300000) { const ln = s.plan.shift(), a = ln[ln.length - 1]; let hub = null, hd = 1e18;
+  if (s.plan.length && s.money > PER * C.STOP_COST + NB * C.BUS_COST + Math.max(300000, s.buses.length * (+process.env.CUSH || 45000))) { const ln = s.plan.shift(), a = ln[ln.length - 1]; let hub = null, hd = 1e18;
     for (const o of s.stops) { const q = Math.hypot(o.x - a.x, o.y - a.y); if (q < hd) { hd = q; hub = o; } } if (hub) ln.push({ id: hub.id }); mk(s, ln, NB); }   // end each new line on an existing stop
   else if (s.plan.length) reinvest(Math.max(1200000, s.buses.length * 70000))(s); else LATE(s); }, 24);
